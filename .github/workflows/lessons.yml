@@ -1,0 +1,27 @@
+name: Update class schedule
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # every six hours
+  workflow_dispatch: {}      # and a button to run it by hand
+permissions:
+  contents: write
+concurrency: lessons
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python updater/publish.py
+      - name: Save the new list if it changed
+        run: |
+          if ! git diff --quiet -- lessons.json; then
+            git config user.name "schedule-updater"
+            git config user.email "schedule-updater@users.noreply.github.com"
+            git add lessons.json
+            git commit -m "Update class schedule"
+            git push
+          fi
