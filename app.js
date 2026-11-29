@@ -4,7 +4,7 @@
   'use strict';
   var C = window.UMRAH_CONTENT, ENV = window.UMRAH_ENV || {};
   var KEY = 'umrahCompanion.v1';
-  var DEF = { setup: false, gender: '', school: '', route: '', date: '', size: 0, checks: {}, read: {}, done: {}, ui: '', live: false, tawaf: 0, sai: 0, duas: [], card: {}, masjid: '', mapMode: '3d', plan: {}, docs: [], hotel: {}, purpose: '' };
+  var DEF = { setup: false, gender: '', school: '', route: '', date: '', size: 0, checks: {}, read: {}, done: {}, ui: '', live: false, tawaf: 0, sai: 0, duas: [], card: {}, masjid: '', mapMode: '3d', plan: {}, introSeen: false, docs: [], hotel: {}, purpose: '' };
   function fresh() { return JSON.parse(JSON.stringify(DEF)); }
 
   /* Everything the pilgrim enters stays on this phone (localStorage). Nothing is sent anywhere. */
@@ -22,7 +22,7 @@
   if (!S.live && Object.keys(S.done).length) S.live = true;
   function save() { try { window.localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 
-  var R = { route: 'home', ask: '', lastTap: 0, map: null, layers: { gate: true, lesson: true, wudu: true, help: true, library: true }, day: {}, redraw: null };
+  var R = { route: 'home', ask: '', lastTap: 0, map: null, layers: { gate: true, lesson: true, wudu: true, help: true, library: true, barber: true }, day: {}, redraw: null, trail: [], sheet: null, lastTab: '' };
   var view = document.getElementById('view'), tabs = document.getElementById('tabs'), toastEl = document.getElementById('toast');
   var TOTAL = C.stages.length;
   var CHECK = '<svg class="ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
@@ -64,7 +64,8 @@
   }
   function langPick() {
     if (TR.langs.length < 2) return '';
-    return '<div class="langpick" data-noi18n>' + TR.langs.map(function (l) { return '<button data-act="ui-lang" data-v="' + l[0] + '" aria-pressed="' + (TR.lang === l[0]) + '" lang="' + l[0] + '">' + l[1] + '</button>'; }).join('') + '</div>' +
+    /* one drop-down, so the list can grow to many languages without filling the screen */
+    return '<label class="langsel" data-noi18n><select id="ui-lang" aria-label="Language">' + TR.langs.map(function (l) { return '<option value="' + l[0] + '" lang="' + l[0] + '"' + (TR.lang === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join('') + '</select></label>' +
       (TR.lang !== 'en' ? '<p class="credit">' + 'This translation has not been checked by a fluent reviewer or a scholar yet.' + '</p>' : '');
   }
 
@@ -84,7 +85,7 @@
 
   /* ---------- shared pieces ---------- */
   function top(title, back, sub) {
-    return '<header class="top">' + (back ? '<button class="back" data-go="' + back + '">‹ Back</button>' : '') +
+    return '<header class="top">' + (back ? '<button class="back" data-act="back" data-fb="' + back + '">‹ Back</button>' : '') +
       '<h1>' + esc(title) + '</h1>' + (sub ? '<p>' + esc(sub) + '</p>' : '') + '</header>';
   }
   function chk(on, t, n, attrs) {
@@ -99,7 +100,7 @@
   function duaHTML(k) {
     var d = C.duas[k]; if (!d) return '';
     return '<div class="dua"><p class="ar" lang="ar" dir="rtl">' + esc(d.ar) + '</p><p class="tr">' + esc(d.tr) + '</p><p class="en">' + esc(d.en) + '</p>' +
-      '<div class="df"><button class="listen" data-act="listen">' + PLAY + 'Listen</button><span class="src">' + esc(d.src) + '</span></div></div>';
+      '<div class="df"><span class="src">' + esc(d.src) + '</span></div></div>';
   }
   function stepHTML(s) {
     var l = labelOf(s), txt = s.route ? (s.route[S.route] || s.route.road) : s.t, note = noteOf(s);
@@ -118,11 +119,11 @@
   /* the pilgrim's own duas for the place they are at now: the ones chosen for this moment first, then the any-time ones */
   function myDuas(keys) {
     var rows = [];
-    S.duas.forEach(function (d, i) { if (!d.done) { var w = d.w || 'any', here = keys && keys.indexOf(w) >= 0; if (here || w === 'any' || !keys) rows.push([here ? 0 : 1, i, d]); } });
+    S.duas.forEach(function (d, i) { if (!d.done) { var ws = d.ws && d.ws.length ? d.ws : [d.w || 'any'], here = !!keys && ws.some(function (w) { return keys.indexOf(w) >= 0; }); if (here || ws.indexOf('any') >= 0 || !keys) rows.push([here ? 0 : 1, i, d]); } });
     if (!rows.length) return '';
     rows.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
     return '<div class="card"><h3>' + (keys ? 'My duas for this moment' : 'My dua list') + '</h3><div class="rows">' + rows.map(function (r) {
-      return '<div class="item">' + chk(false, r[2].t, r[0] === 0 ? whenName(r[2].w) : '', 'data-act="dua-tick" data-i="' + r[1] + '"') + '</div>';
+      return '<div class="mine"><div class="item">' + chk(false, r[2].t, '', 'data-act="dua-tick" data-i="' + r[1] + '"') + '</div>' + (r[0] === 0 ? refsHTML(r[2]) : '') + '</div>';
     }).join('') + '</div><p class="hint">Tick a dua once you have made it. You can make dua at any time and in any language.</p><button class="btn ghost small" data-go="duas">All my duas</button></div>';
   }
 
@@ -323,6 +324,39 @@
     var D = LES.masjid[e.m], t = D.teachers[e.x.t] || {};
     return '<button class="rowb haspic" data-go="lessons-' + e.m + '">' + face(e.m, e.x.t, 'face') + '<span class="ct"><small>' + CITY[e.m] + ' · ' + (e.on ? 'on now' : 'after ' + e.x.s.charAt(0).toUpperCase() + e.x.s.slice(1)) + '</small><b>' + esc(e.x.en || e.x.ar) + '</b><small>' + esc(t.en || t.ar || '') + '</small></span><span class="chev">›</span></button>';
   }
+  /* ---- the opening: both mosques draw themselves. Shown once, and again from Settings. Start works from the first moment. ---- */
+  var INTRO = null;
+  function introEnd() {
+    if (!INTRO) return;
+    cancelAnimationFrame(INTRO.raf); INTRO.el.remove(); INTRO = null;
+    document.documentElement.classList.remove('introon');
+    if (!S.introSeen) { S.introSeen = true; save(); }
+  }
+  function introFrame(el, t) {
+    function ease(p) { p = p < 0 ? 0 : p > 1 ? 1 : p; return p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; }
+    function span(g, n) { return g.getAttribute('data-' + n).split(',').map(Number); }
+    function prog(g, n) { var a = span(g, n); return ease((t - a[0]) / (a[1] - a[0])); }
+    [].forEach.call(el.querySelectorAll('[data-in]'), function (g) { var p = prog(g, 'in'); if (g.hasAttribute('data-out')) p *= 1 - prog(g, 'out'); g.style.opacity = p; g.style.visibility = p ? 'visible' : 'hidden'; });
+    [].forEach.call(el.querySelectorAll('[data-rise]'), function (g) { g.setAttribute('transform', 'translate(0 ' + ((1 - prog(g, 'rise')) * 520).toFixed(1) + ')'); });
+    [].forEach.call(el.querySelectorAll('[data-draw]'), function (g) {
+      var a = span(g, 'draw'), q = g.querySelectorAll('path'), n = q.length, d = a[1] - a[0];
+      [].forEach.call(q, function (path, i) {
+        var from = a[0] + d * 0.55 * (n > 1 ? i / (n - 1) : 0), p = ease((t - from) / (d * (n > 2 ? 0.45 : 1)));
+        path.style.strokeDasharray = p >= 1 ? 'none' : '1 2'; path.style.strokeDashoffset = p >= 1 ? 0 : 1 - p; path.style.visibility = p > 0 ? 'visible' : 'hidden';
+      });
+    });
+  }
+  function introPlay() {
+    if (!window.HG_INTRO || INTRO) return;
+    var el = document.createElement('div'); el.className = 'intro'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', 'Haramain Path');
+    el.innerHTML = '<div class="iart">' + window.HG_INTRO.art + '</div><div class="icaps"><p data-in="3.2,3.6" data-out="4.4,4.8">Follow your Umrah, step by step</p><p data-in="4.9,5.3" data-out="6.1,6.5">Find classes in both mosques</p><p data-in="6.6,7">Find gates, washrooms and libraries</p></div><button class="istart" data-act="intro-start">Start</button>';
+    document.body.appendChild(el); document.documentElement.classList.add('introon');
+    INTRO = { el: el, raf: 0 };
+    var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches, t0 = null;
+    if (still) { introFrame(el, 99); return; }
+    introFrame(el, 0);
+    (function step() { INTRO.raf = requestAnimationFrame(function (now) { if (!INTRO) return; if (t0 === null) t0 = now; var t = (now - t0) / 1000; introFrame(el, t < 7.6 ? t : 99); if (t < 7.6) step(); }); })();
+  }
   function vSettings() {
     var h = top('Settings', '', 'Make it fit you') + '<section class="pad">';
     h += '<div class="me"><div class="line"><p>' + esc(forClasses() ? 'Here for the classes' : details() || 'Not answered yet') + '</p><button class="btn ghost small" data-go="setup">Change</button></div></div>';
@@ -330,6 +364,7 @@
     h += '<div class="me"><div class="line"><p>Text size</p><div class="sz">' + [0, 1, 2].map(function (i) {
       return '<button class="s' + i + '" data-act="size" data-v="' + i + '" aria-pressed="' + (S.size === i) + '" aria-label="' + ['Normal text', 'Large text', 'Largest text'][i] + '">A</button>';
     }).join('') + '</div></div></div>';
+    h += '<button class="btn ghost small wide" data-act="intro">Play the opening again</button>';
     if (started()) h += resetAsk();
     h += ask('erase', 'Erase everything on this phone', 'Erase your answers, checklist, dua list and hotel card?', 'Yes, erase');
     return h + '<p class="credit">' + esc(C.draftNote) + '</p></section>';
@@ -351,14 +386,14 @@
     var h = split('<div class="stext classes"><p class="skicker">Classes in Makkah</p>' + splitClass('makkah', C2) + (mk && (LES.masjid.makkah.places[mk.x.p] || {}).lat ? '<button class="sgo" data-act="show-place" data-m="makkah" data-p="' + esc(mk.x.p) + '">Show me where ›</button>' : '') + '</div>', splitClass('madinah', C2)) + '<section class="pad homepad">';
     var rest = C2.list.slice(0, 5);
     if (rest.length) h += '<h2 class="gh">' + (C2.today ? 'Today' : 'Coming up') + '</h2><div class="rows">' + rest.map(classRow).join('') + '</div>';
-    h += '<button class="rowb solo" data-go="plan"><span class="ct"><b>My classes</b><small>' + (n ? n + ' chosen. Add them to your calendar' : 'Pick the classes you want to attend') + '</small></span><span class="chev">›</span></button>';
+    h += mineButton('Pick the classes you want to attend');
     h += '<div class="tiles">' + tile('lessons-makkah', '01', 'Makkah', 'Timetable and calendar') + tile('lessons-madinah', '02', 'Madinah', 'Timetable and calendar') + tile('maps', '03', 'Maps', 'Class spots and gates') + tile('duas', '04', 'My duas', S.duas.length ? S.duas.filter(function (x) { return !x.done; }).length + ' still to make' : 'Write them here') + '</div>';
     h += '<button class="rowb solo" data-go="help"><span class="ct"><b>Help</b><small>What to do when something goes wrong</small></span><span class="chev">›</span></button>';
     h += '<button class="rowb solo" data-act="purpose-both"><span class="ct"><b>Performing Umrah too?</b><small>Add the Umrah guide to your home screen</small></span><span class="chev">›</span></button>';
     return h + '</section>';
   }
-  function vHome() {
-    if (forClasses()) return vHomeClasses();
+  /* shown when the app is freshly opened: the split picture, cut to fit the screen, with one way in */
+  function vCover() {
     var items = chkItems(), cd = items.filter(function (i) { return S.checks[i.id]; }).length;
     var seen = C.stages.filter(function (x) { return S.read['s' + x.id]; }).length;
     var dn = doneCount(), nx = nextStage(), d = daysLeft(), ready = (cd + seen) / Math.max(1, items.length + TOTAL);
@@ -373,17 +408,27 @@
       else if (seen < TOTAL) { small = 'Next: read the steps, ' + seen + ' of ' + TOTAL + ' read.'; to = 'umrah'; }
       else { small = 'You are ready. Start when you set out.'; btn = 'Open the steps'; to = 'umrah'; }
     }
-    var h = split('<div class="stext"><p class="skicker">' + (to.indexOf('stage-') === 0 ? 'Step ' + nx + ' of ' + TOTAL : kick) + (rs === 'days to go' ? ' · ' + rb + ' days to go' : '') + '</p><div class="sline2"><p class="stitle' + ((to.indexOf('stage-') === 0 ? stage(nx).title : big).length > 12 ? ' long' : '') + '">' + esc(to.indexOf('stage-') === 0 ? stage(nx).title : big) + '</p>' + (to ? '<button class="sgo" data-go="' + to + '">' + (btn === 'Open the steps' ? 'Steps' : btn) + ' ›</button>' : '') + '</div></div>', splitClass('madinah', comingClasses())) + '<section class="pad homepad">';
-    h += '<p class="snote">' + esc(small) + '</p>' + (!S.date && !dn ? '<button class="lnk" data-go="setup">Add the date of your Umrah</button>' : '');
-    if (started()) h += resetAsk();
-    if (S.purpose === 'both') h += todayCard();
+    var h = split('<div class="stext"><p class="skicker">' + (to.indexOf('stage-') === 0 ? 'Step ' + nx + ' of ' + TOTAL : kick) + (rs === 'days to go' ? ' · ' + rb + ' days to go' : '') + '</p><div class="sline2"><p class="stitle' + ((to.indexOf('stage-') === 0 ? stage(nx).title : big).length > 12 ? ' long' : '') + '">' + esc(to.indexOf('stage-') === 0 ? stage(nx).title : big) + '</p>' + (to ? '<button class="sgo" data-go="' + to + '">' + (btn === 'Open the steps' ? 'Steps' : btn) + ' ›</button>' : '') + '</div></div>', splitClass('madinah', comingClasses()) + '<button class="enter" data-act="enter">Enter app ›</button>');
+    return h;
+  }
+  function vHome() {
+    if (forClasses()) return vHomeClasses();
+    var items = chkItems(), cd = items.filter(function (i) { return S.checks[i.id]; }).length;
+    var seen = C.stages.filter(function (x) { return S.read['s' + x.id]; }).length;
+    var dn = doneCount(), nx = nextStage(), going = !!((dn || S.live) && nx);
+    var h = '<header class="homehead"><div><p>Haramain Path</p><h1>Home</h1></div><span lang="ar" dir="rtl" aria-hidden="true">الرئيسية</span></header><section class="pad homepad">';
+    /* once the Umrah has started: the current step and both counters come first */
+    if (going) h += '<div class="nowc"><div class="nt"><div><small>Step ' + nx + ' of ' + TOTAL + '</small><b>' + esc(stage(nx).title) + '</b></div><button class="nowgo" data-go="stage-' + nx + '">Continue ›</button></div><div class="nb"><button data-go="count-tawaf">Tawaf counter</button><button data-go="count-sai">Sa‘i counter</button></div></div>';
+    else if (dn) h += '<p class="snote">May Allah accept it from you.</p>';
+    else if (!S.date) h += '<button class="lnk" data-go="setup">Add the date of your Umrah</button>';
     h += '<div class="tiles">' + tile('umrah', '01', 'Umrah steps', !nx ? 'Complete' : S.live ? 'Step ' + nx + ' of ' + TOTAL : seen + ' of ' + TOTAL + ' read', (S.live ? dn : seen) / TOTAL) +
       tile('prepare', '02', 'Get ready', cd + ' of ' + items.length + ' ticked', cd / Math.max(1, items.length)) +
       tile('maps', '03', 'Maps', 'Both masajid in 3D') + tile('lessons-' + (S.masjid || 'makkah'), '04', 'Classes', lessonCount()) +
       tile('duas', '05', 'My duas', S.duas.length ? S.duas.filter(function (x) { return !x.done; }).length + ' still to make' : 'Write them here') +
       tile('prep-docs', '06', 'Documents', S.docs.length ? S.docs.length + ' saved' : 'Visa links and papers') + '</div>';
     h += '<button class="rowb solo" data-go="help"><span class="ct"><b>Help</b><small>What to do when something goes wrong</small></span><span class="chev">›</span></button>';
-    if (S.purpose !== 'both') h += todayCard();
+    h += todayCard();
+    if (started()) h += resetAsk();
     return h + '</section>';
   }
 
@@ -399,27 +444,80 @@
     return h;
   }
   var DGROUPS = [['me', 'For myself'], ['family', 'My family'], ['asked', 'People who asked me'], ['ummah', 'The ummah']];
-  var IDEAS = {
-    me: ['Forgiveness for my sins', 'To be kept firm on the deen', 'An accepted Umrah', 'Good health', 'Halal provision with barakah', 'A good end to my life', 'Relief from a worry I carry', 'To come back here again'],
-    family: ['My mother', 'My father', 'My spouse', 'My children and their guidance', 'My brothers and sisters', 'My grandparents', 'Relatives who have passed away', 'A family member who is ill'],
-    asked: ['Friends who asked me for dua', 'My teachers', 'My neighbours', 'The people of my masjid', 'Someone who helped me', 'Someone I have wronged'],
-    ummah: ['The sick', 'The oppressed', 'People living through war and hardship', 'Muslims who have passed away', 'The youth', 'Unity and guidance for the ummah']
-  };
-  function duaList() {
-    var g = R.duaGroup || 'me', w = R.duaWhen || 'any', have = {};
-    S.duas.forEach(function (d) { have[d.t] = 1; });
-    var h = '<h2 class="gh">Who is it for?</h2><div class="opts">' + DGROUPS.map(function (x) { return '<button class="opt" data-act="dua-group" data-v="' + x[0] + '" aria-pressed="' + (g === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-      '<h2 class="gh">When will you make it?</h2><div class="opts">' + WHENS.map(function (x) { return '<button class="opt" data-act="dua-when" data-v="' + x[0] + '" aria-pressed="' + (w === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>' +
-      '<div class="addrow"><input type="text" id="dua-in" maxlength="200" placeholder="Health for my parents" aria-label="A dua or a name"><button class="btn small" data-act="dua-add">Add</button></div>';
-    var ideas = IDEAS[g].filter(function (t) { return !have[t]; });
-    if (ideas.length) h += '<h2 class="gh">Ideas. Tap one to add it</h2><div class="ideas">' + ideas.map(function (t) { return '<button class="idea" data-act="dua-idea" data-t="' + esc(t) + '">' + esc(t) + '</button>'; }).join('') + '</div>';
-    if (!S.duas.length) return h;
+  var PD = window.UMRAH_DUAS || [];
+  var DWHO = [['me', 'Myself', 'me'], ['parents', 'My parents', 'family'], ['spouse', 'My spouse', 'family'], ['children', 'My children', 'family'], ['family', 'My family', 'family'], ['friend', 'A friend or someone who asked', 'asked'], ['sick', 'Someone who is ill', 'asked'], ['deceased', 'Someone who has died', 'asked'], ['ummah', 'The ummah', 'ummah']];
+  /* topic: id, name, questions that help a person think (they are prompts, not religious rulings) */
+  var DTOPIC = [
+    ['forgiveness', 'Forgiveness', ['What do you want Allah to forgive?', 'Is there anyone you need to make things right with?', 'What would you like to leave behind from today?']],
+    ['guidance', 'Faith and guidance', ['Which act of worship do you want to be steady in?', 'What keeps pulling you away?', 'Who do you want to see guided?']],
+    ['health', 'Health and healing', ['Who needs healing, and from what?', 'What about their strength and patience?', 'Who is caring for them and needs help too?']],
+    ['hardship', 'Worry and hardship', ['What is weighing on you most?', 'What would relief look like?', 'What do you need while you wait: patience, a way out, calm?']],
+    ['provision', 'Work and provision', ['What work or income are you asking for?', 'How do you want it to be halal and enough?', 'What good do you hope to do with it?']],
+    ['debt', 'Debt', ['What do you owe, or who owes you?', 'What opening are you asking for?', 'What would you change once you are free of it?']],
+    ['marriage', 'Marriage', ['What qualities matter most in a spouse, or in your marriage?', 'What needs to heal or grow at home?', 'What kind of home do you want to build?']],
+    ['children', 'Children', ['Are you asking for children, or for the ones you have?', 'What do you hope their faith and character will be?', 'What worries you about them?']],
+    ['parents', 'Parents', ['What do your parents need now?', 'Are they living, or have they passed away?', 'How do you want to treat them better?']],
+    ['knowledge', 'Knowledge and study', ['What do you want to learn or memorise?', 'Is there an exam or a goal coming?', 'How will you use it?']],
+    ['protection', 'Protection', ['What or who do you want protected?', 'What harm are you afraid of?', 'Which blessing are you afraid of losing?']],
+    ['hereafter', 'Paradise and the Hereafter', ['How do you want to meet Allah?', 'Who do you hope to be with in Paradise?', 'What do you want to be saved from?']],
+    ['thanks', 'Thankfulness', ['What are you thankful for right now?', 'Which blessing have you stopped noticing?', 'How do you want to show thanks?']],
+    ['deceased', 'For someone who has died', ['Who are you remembering?', 'What was good in them that you want to mention?', 'What about the family they left?']],
+    ['general', 'Something else', ['What is on your heart?', 'If one thing changed this year, what would it be?', 'Who else would benefit if this were granted?']]
+  ];
+  function topicName(id) { for (var i = 0; i < DTOPIC.length; i++) if (DTOPIC[i][0] === id) return DTOPIC[i][1]; return ''; }
+  function pdById(id) { for (var i = 0; i < PD.length; i++) if (PD[i].id === id) return PD[i]; return null; }
+  function plan() { return R.plan || (R.plan = { who: 'me', name: '', topic: '', text: '', refs: [], ws: [] }); }
+  function planRead() { var P = plan(), n = document.getElementById('plan-name'), t = document.getElementById('plan-text'); if (n) P.name = n.value; if (t) P.text = t.value; }
+  function chips(list, act, on) { return '<div class="dchips">' + list.map(function (x) { return '<button class="dchip" data-act="' + act + '" data-v="' + x[0] + '" aria-pressed="' + !!on(x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+  function pdCard(d, button) {
+    return '<article class="pd"><p class="pdwho">' + esc(d.who) + '</p><p class="ar" lang="ar" dir="rtl">' + esc(d.ar) + '</p><p class="en">' + esc(d.en) + '</p><p class="src"><a href="' + esc(d.url) + '" target="_blank" rel="noopener">' + esc(d.src) + '</a>' + (d.from === 'quran' ? ' · Pickthall translation, dua part of the verse' : ' · plain meaning written for this app') + '</p>' + (button || '') + '</article>';
+  }
+  function placeChips(on, act) { return chips(WHENS, act, on); }
+  var NOTSET = '<p class="src">The places are your own choice, to remind you. These are not duas set for those places. You can make dua in your own words.</p>';
+  function planHTML() {
+    var P = plan(), T = null; DTOPIC.forEach(function (x) { if (x[0] === P.topic) T = x; });
+    var h = '<h2 class="gh">1 · Who is this dua for?</h2>' + chips(DWHO, 'plan-who', function (v) { return P.who === v; }) +
+      (P.who !== 'me' && P.who !== 'ummah' ? '<input class="dfield" type="text" id="plan-name" maxlength="60" placeholder="Their name (you can leave this empty)" aria-label="Their name" value="' + esc(P.name) + '">' : '') +
+      '<h2 class="gh">2 · What is it about?</h2>' + chips(DTOPIC, 'plan-topic', function (v) { return P.topic === v; });
+    if (!T) return h + '<p class="hint">Choose a topic to get questions and matching duas.</p>';
+    h += '<h2 class="gh">3 · Think it through</h2><ul class="prompts">' + T[2].map(function (q) { return '<li>' + esc(q) + '</li>'; }).join('') + '</ul><textarea class="dfield" id="plan-text" rows="4" maxlength="600" placeholder="Write it in your own words, in any language" aria-label="Your dua in your own words">' + esc(P.text) + '</textarea>';
+    var match = PD.filter(function (d) { return d.topics.indexOf(P.topic) >= 0; });
+    if (match.length) h += '<h2 class="gh">4 · Add a prophetic dua</h2><p class="hint">Tap to add any that say what you mean.</p>' + match.map(function (d) { var on = P.refs.indexOf(d.id) >= 0; return pdCard(d, '<button class="btn small' + (on ? '' : ' ghost') + '" data-act="plan-ref" data-v="' + d.id + '" aria-pressed="' + on + '">' + (on ? 'Added ✓' : 'Add to this dua') + '</button>'); }).join('');
+    h += '<h2 class="gh">5 · When would you like to say it?</h2>' + placeChips(function (v) { return P.ws.indexOf(v) >= 0; }, 'plan-ws') + NOTSET + '<button class="btn" data-act="plan-save">Save to my dua list</button>';
+    return h;
+  }
+  function prophetHTML() {
+    var f = R.pdTopic || 'all', used = DTOPIC.filter(function (t) { return PD.some(function (d) { return d.topics.indexOf(t[0]) >= 0; }); });
+    var h = '<p class="hint">Duas from the Qur’an, and from al-Bukhari and Muslim. Choose what you are asking for. A scholar has not yet checked this page.</p>' + chips([['all', 'All']].concat(used), 'pd-topic', function (v) { return f === v; });
+    return h + PD.filter(function (d) { return f === 'all' || d.topics.indexOf(f) >= 0; }).map(function (d) {
+      var picking = R.pdPick === d.id, mine = S.duas.some(function (x) { return x.refs && x.refs.length === 1 && x.refs[0] === d.id && x.solo; });
+      var btn = picking ? '<p class="pdwho">When would you like to say it?</p>' + placeChips(function (v) { return (R.pdWs || []).indexOf(v) >= 0; }, 'pd-ws') + NOTSET + '<button class="btn small" data-act="pd-save" data-v="' + d.id + '">Save to my list</button>' :
+        '<button class="btn small ghost" data-act="pd-pick" data-v="' + d.id + '">' + (mine ? 'In my list ✓ · add again' : 'Add to my list') + '</button>';
+      return pdCard(d, btn);
+    }).join('');
+  }
+  function placesOf(d) { return d.ws && d.ws.length ? d.ws : [d.w || 'any']; }
+  function placeNames(d) { return placesOf(d).filter(function (w) { return w !== 'any'; }).map(whenName).join(', '); }
+  function refsHTML(d) { return (d.refs || []).map(pdById).filter(Boolean).map(function (x) { return pdCard(x); }).join(''); }
+  function listHTML() {
+    if (!S.duas.length) return '<p class="lead">Your list is empty. Plan a dua, or add one from the prophetic duas.</p>';
+    var f = R.listAt || 'all', h = '<p class="hint">Choose a place to see only the duas you picked for it.</p>' + chips([['all', 'All']].concat(WHENS.slice(1)), 'list-at', function (v) { return f === v; });
+    var shown = 0;
     DGROUPS.forEach(function (x) {
       var rows = '';
-      S.duas.forEach(function (d, i) { if ((d.g || 'me') === x[0]) rows += '<div class="item">' + chk(!!d.done, d.t, d.w && d.w !== 'any' ? whenName(d.w) : '', 'data-act="dua-tick" data-i="' + i + '"') + '<button class="del" data-act="dua-del" data-i="' + i + '">Remove</button></div>'; });
-      if (rows) h += '<h2 class="gh">' + x[1] + '</h2><div class="rows">' + rows + '</div>';
+      S.duas.forEach(function (d, i) {
+        if ((d.g || 'me') !== x[0] || (f !== 'all' && placesOf(d).indexOf(f) < 0)) return;
+        shown++;
+        rows += '<div class="mine"><div class="item">' + chk(!!d.done, d.t, placeNames(d), 'data-act="dua-tick" data-i="' + i + '"') + '<button class="del" data-act="dua-del" data-i="' + i + '">Remove</button></div>' + refsHTML(d) + '</div>';
+      });
+      if (rows) h += '<h2 class="gh">' + x[1] + '</h2>' + rows;
     });
-    return h;
+    return h + (shown ? '' : '<p class="hint">No duas chosen for this place yet.</p>');
+  }
+  function duaList() {
+    var tab = R.duaTab || 'plan';
+    return '<div class="hubtabs dtabs" role="tablist">' + [['plan', 'Plan a dua'], ['prophet', 'Prophetic duas'], ['list', 'My list' + (S.duas.length ? ' (' + S.duas.length + ')' : '')]].map(function (x) { return '<button role="tab" aria-selected="' + (tab === x[0]) + '" data-act="dua-tab" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      (tab === 'prophet' ? prophetHTML() : tab === 'list' ? listHTML() : planHTML());
   }
   function vDuas() { return top('My duas', 'home', 'Keep them with you') + '<section class="pad">' + pic('rawdah', 'bannerpic', '') + duaList() + '</section>'; }
   /* ---- my hotel: found by name, then the way to the Haram worked out from it ---- */
@@ -541,7 +639,7 @@
       (R.docDel === d.id ? '<div class="card"><p>Remove this picture from the app?</p><div class="two"><button class="btn ghost small" data-act="doc-keep">No</button><button class="btn small" data-act="doc-del" data-id="' + d.id + '">Yes, remove</button></div></div>' : '<button class="btn ghost small" data-act="doc-ask" data-id="' + d.id + '">Remove this picture</button>') + '</section>';
   }
   function vPrepare(r) {
-    var t = [['prepare', 'Checklist'], ['prep-duas', 'Duas'], ['prep-card', 'Hotel'], ['prep-docs', 'Documents']];
+    var t = [['prepare', 'Checklist'], ['prep-docs', 'Documents'], ['prep-duas', 'My duas'], ['prep-card', 'Hotel card']];
     var h = top('Get ready', 'umrah', 'Before you travel') + '<section class="pad"><div class="seg3 four" role="tablist">' + t.map(function (x) {
       return '<button role="tab" aria-selected="' + (x[0] === r) + '" data-go="' + x[0] + '">' + x[1] + '</button>';
     }).join('') + '</div>';
@@ -585,7 +683,7 @@
     return n === TOTAL ? 'kaaba' : (STAGE_PIC[n] || '');
   }
   function stepNow() { return R.look || (S.live ? nextStage() || TOTAL : 1); }
-  function waiting(keys) { return S.duas.filter(function (d) { return !d.done && keys && keys.indexOf(d.w || 'any') >= 0; }).length; }
+  function waiting(keys) { return S.duas.filter(function (d) { return !d.done && keys && (d.ws && d.ws.length ? d.ws : [d.w || 'any']).some(function (w) { return keys.indexOf(w) >= 0; }); }).length; }
   function started() { return !!(S.live || doneCount() || S.tawaf || S.sai); }
   function resetAsk() {
     var h = ask('restart', 'Start my Umrah again', 'Go back to step 1?', 'Yes, start again');
@@ -595,11 +693,11 @@
     var st = stage(n); if (!st) return vSteps();
     R.look = n;
     var ph = stagePic(n), lines = storyLines(n), mine = waiting(STAGE_WHEN[n]);
-    var h = '<section class="story' + (hasPic(ph) ? '' : ' nophoto') + '">';
+    var h = '<section class="story' + (hasPic(ph) ? '' : ' nophoto') + (S.live ? ' islive' : '') + '">';
     h += slash('stline', 99, 80) + '<p class="stbig" aria-hidden="true">' + (n < 10 ? '0' : '') + n + '</p><p class="star" lang="ar" dir="rtl">' + STEP_AR[n] + '</p>';
     h += '<div class="sphoto">' + (hasPic(ph) ? '<img src="p-' + ph + '.jpg" alt="' + esc(MEDIA.photos[ph].what || st.title) + '" style="object-position:' + (STORY_POS[ph] || '50% 50%') + (ph === 'kaaba' ? ';transform:translateY(-9%)' : '') + '">' : '') + '</div>';
     h += '<div class="sdots">' + C.stages.map(function (x) { return '<button class="' + ((S.live ? S.done[x.id] : x.id < n) ? 'd' : '') + (x.id === n ? ' c' : '') + '" data-go="stage-' + x.id + '" aria-label="Step ' + x.id + ': ' + esc(x.title) + '"' + (x.id === n ? ' aria-current="step"' : '') + '></button>'; }).join('') + '</div>';
-    h += '<div class="stop"><button class="pill" data-go="steps">All steps</button><button class="pill" data-go="prepare">Get ready</button><button class="pill" data-go="help">Help</button></div>';
+    h += '<div class="stop"><button class="pill" data-act="back" data-fb="umrah">‹ Back</button><button class="pill" data-go="steps">All steps</button><button class="pill" data-go="help">Help</button></div>';
     h += '<div class="stxt"><div class="skick"><p>Step ' + n + ' of ' + TOTAL + (S.live && S.done[n] ? ' · done' : '') + '</p>' + (n > 1 ? '<button data-go="stage-' + (n - 1) + '">‹ Step ' + (n - 1) + '</button>' : '') + '</div>';
     h += '<h1>' + esc(st.title) + '</h1><p class="swhere">' + esc(st.where) + '</p>';
     h += '<ol class="sdo">' + lines.map(function (x, i) { return '<li><b>' + (i + 1) + '</b><span>' + esc(x) + '</span></li>'; }).join('') + '</ol>';
@@ -608,11 +706,15 @@
     var more = '<button class="sbtn" data-go="details-' + n + '">' + (st.steps.some(function (x) { return x.dua && visible(x); }) ? 'Duas and details' : 'All the details') + '</button>';
     var next = '<button class="sbtn" data-act="stage-done" data-n="' + n + '">' + (n < TOTAL ? 'Next step ›' : 'Finish') + '</button>';
     var where = st.img ? '<button class="sbtn" data-go="where-' + n + '">Show me where</button>' : '';
+    if (n === 9) h += '<button class="sbarber" data-act="show-barber">' + swatch('barber') + '<span>Show the free haircut spot</span></button>';
+    /* a step is ticked only when the pilgrim says so */
+    var done = !!(S.live && S.done[n]);
+    if (S.live) h += '<button class="sconfirm' + (done ? ' on' : '') + '" data-act="step-confirm" data-n="' + n + '" aria-pressed="' + done + '"><i aria-hidden="true">' + (done ? '✓' : '') + '</i><span>' + (done ? 'Completed. Tap to undo' : 'I completed this step') + '</span></button>';
     if (st.counter) {
       var c = S[st.counter], taw = st.counter === 'tawaf';
       var lab = c >= 7 ? 'Open the counter' : c ? (taw ? 'Round ' : 'Lap ') + (c + 1) + ' of 7: count' : taw ? 'Count my rounds' : 'Count my laps';
       h += '<div class="sbtns"><button class="sbtn gold" data-go="count-' + st.counter + '">' + lab + '</button>' + where + more + next + '</div>';
-    } else h += '<div class="sbtns">' + where + (where ? more : more.replace('class="sbtn"', 'class="sbtn full"')) + next.replace('class="sbtn"', 'class="sbtn gold' + (where ? '' : ' full') + '"') + '</div>';
+    } else h += '<div class="sbtns">' + where + (where ? more : more.replace('class="sbtn"', 'class="sbtn full"')) + next.replace('class="sbtn"', 'class="sbtn' + (!S.live || done ? ' gold' : '') + (where ? '' : ' full') + '"') + '</div>';
     if (!S.live) h += '<button class="slive" data-act="live">You are reading ahead. <u>Start my Umrah</u> to keep your place.</button>';
     if (started()) h += '<div class="sreset">' + resetAsk() + '</div>';
     return h + '</div></section>';
@@ -631,13 +733,13 @@
     var h = top(st.title, 'stage-' + n, 'Step ' + n + ' of ' + TOTAL + ' · Duas and details') + '<section class="pad">' +
       '<p class="where">' + esc(st.where) + '</p><p class="lead">' + esc(st.summary) + '</p>' + askThree();
     if (STAGE_WHEN[n]) h += myDuas(STAGE_WHEN[n]);
+    if (n === 9) h += '<button class="sbarber" data-act="show-barber">' + swatch('barber') + '<span>Show the free haircut spot</span></button>';
     h += st.steps.filter(visible).map(stepHTML).join('') + legend() + fatwas(FATWA_STEP[n], n === 5);
     return h + '<button class="btn" data-go="stage-' + n + '">Back to step ' + n + '</button></section>';
   }
   function vSteps() {
     var dn = doneCount(), nx = nextStage();
     var h = top('All steps', 'umrah', 'Your whole Umrah') + '<section class="pad">' + askThree();
-    h += '<button class="rowb solo" data-go="prepare"><span class="ct"><b>Get ready</b><small>Checklist, my duas, hotel and documents</small></span><span class="chev">›</span></button>';
     if (!S.live) h += '<button class="btn" data-act="live">Start my Umrah</button>';
     else if (!nx) h += '<div class="card"><h3>Umrah complete</h3><p>May Allah accept it from you.</p></div>';
     else h += '<button class="btn" data-go="stage-' + nx + '">Continue with step ' + nx + '</button>';
@@ -678,6 +780,18 @@
     }
     return '<svg viewBox="0 0 240 240" aria-hidden="true">' + h + '</svg>';
   }
+  /* tapping Umrah shows one page with three clear sections, everything inside each one visible */
+  function vHub() {
+    var nx = nextStage();
+    var btn = function (to, title, act) { return '<button ' + (act || 'data-go="' + to + '"') + '>' + title + '</button>'; };
+    var door = function (c, title, sub, items) { return '<section class="door ' + c + '"><h2>' + title + '</h2><p>' + sub + '</p><div>' + items.join('') + '</div></section>'; };
+    var go1 = !S.live ? btn('', 'Start my Umrah', 'data-act="live"') : nx ? btn('stage-' + nx, 'Continue step ' + nx) : btn('stage-1', 'Umrah complete');
+    return '<div class="hub"><header class="hubhead"><span class="hubar" lang="ar" dir="rtl">العمرة</span><h1>Your Umrah</h1></header><div class="doors">' +
+      door('k', '1 · Get ready', 'Before you travel', [btn('prepare', 'Checklist'), btn('prep-docs', 'Documents'), btn('prep-duas', 'My duas'), btn('prep-card', 'Hotel card')]) +
+      door('g', '2 · The steps', 'During your Umrah', [go1, btn('steps', 'All 10 steps')]) +
+      door('y', '3 · Right now', 'One tap when you need it', [btn('count-tawaf', 'Tawaf counter'), btn('count-sai', 'Sa‘i counter'), btn('', 'Talbiyah', 'data-act="talbiyah"'), btn('help', 'Help')]) +
+      '</div></div>';
+  }
   function vCount(kind) {
     var taw = kind === 'tawaf', n = S[kind], done = n >= 7, cur = Math.min(n + 1, 7), toMarwah = cur % 2 === 1, man = S.gender === 'm';
     var st = null; C.stages.forEach(function (s) { if (s.counter === kind) st = s; });
@@ -692,7 +806,7 @@
     } else {
       h += '<div class="ringtap">' + arcs(7, true) + '<span class="rin">' + CHECK + '</span></div><p class="ctt">' + (taw ? 'Seven rounds done' : 'Seven laps done') + '</p>' +
         '<p class="lead">' + (taw ? 'Your tawaf is complete.' + (man ? ' Cover both shoulders now.' : '') : 'You are at Marwah. Your sa‘i is complete.') + '</p>' +
-        '<button class="btn" data-act="count-next" data-k="' + kind + '">' + (taw ? 'Next: two rak‘ahs' : 'Next: cut your hair') + '</button>';
+        '<button class="btn" data-act="count-next" data-k="' + kind + '">' + (S.live ? (taw ? 'I completed my tawaf' : 'I completed my sa‘i') : (taw ? 'Next: two rak‘ahs' : 'Next: cut your hair')) + '</button>' + (taw ? '' : '<button class="sbarber" data-act="show-barber">' + swatch('barber') + '<span>Show the free haircut spot</span></button>');
     }
     h += '<div class="two">' + (n ? '<button class="btn ghost small" data-act="undo" data-k="' + kind + '">Undo last tap</button>' : '') +
       (n && R.ask !== 'reset-' + kind ? '<button class="btn ghost small" data-act="ask" data-k="reset-' + kind + '">Start again</button>' : '') + '</div>';
@@ -704,7 +818,7 @@
 
   /* ---------- help ---------- */
   function vHelp() {
-    var h = top('Help', '', 'When something goes wrong') + '<section class="pad"><h2 class="gh">What if…</h2><div class="rows">' +
+    var h = top('Help', 'home', 'When something goes wrong') + '<section class="pad"><h2 class="gh">What if…</h2><div class="rows">' +
       C.help.map(function (x) { return '<button class="rowb" data-go="help-' + x.id + '"><span class="ct"><b>' + esc(x.q) + '</b></span><span class="chev">›</span></button>'; }).join('') + '</div>';
     h += '<h2 class="gh">If you are lost</h2><button class="btn" data-go="card">Show my hotel card</button>';
     h += '<h2 class="gh">Emergency numbers in Saudi Arabia</h2><div class="rows">' + C.numbers.map(function (n) {
@@ -743,9 +857,9 @@
   /* ---------- the two masajid: maps and lessons ---------- */
   var MAPS = window.UMRAH_MAPS || {}, LES = window.UMRAH_LESSONS || { masjid: {} };
   var CITY = { makkah: 'Makkah', madinah: 'Madinah' }, SPOT = { makkah: [21.4225, 39.8262], madinah: [24.4672, 39.6111] };
-  var LAYERS = [['gate', 'Gates'], ['lesson', 'Lessons'], ['wudu', 'Washrooms and wudu'], ['help', 'Help points'], ['library', 'Libraries']];
+  var LAYERS = [['gate', 'Gates'], ['lesson', 'Lessons'], ['wudu', 'Washrooms and wudu'], ['help', 'Help points'], ['library', 'Libraries'], ['barber', 'Free haircut']];
   var SLOTS = [['fajr', 'Fajr'], ['dhuhr', 'Dhuhr'], ['asr', 'Asr'], ['maghrib', 'Maghrib'], ['isha', 'Isha']];
-  var KIND = { gate: 'Gate', cg: 'Courtyard gate', wudu: 'Washroom', help: 'Help point', library: 'Library', lesson: 'Lesson place', place: 'Place' };
+  var KIND = { gate: 'Gate', cg: 'Courtyard gate', wudu: 'Washroom', help: 'Help point', library: 'Library', lesson: 'Lesson place', barber: 'Free haircut', place: 'Place' };
   var pinCache = {};
   var HIJRI = (function () { try { return new Intl.DateTimeFormat('en-u-ca-islamic-umalqura').resolvedOptions().calendar === 'islamic-umalqura'; } catch (e) { return false; } })();
 
@@ -758,23 +872,28 @@
   /* real photographs of one exact spot, shown only on that spot's card */
   var SPOTPIC = {
     makkah: { 'gate:1': ['spot-mak-g1'], 'library:': ['spot-mak-lib'] },
-    madinah: { 'gate:1': ['spot-mad-g1'], 'gate:3': ['spot-mad-g3'], 'gate:17': ['spot-mad-g17'], 'gate:18': ['spot-mad-g18'], 'gate:19': ['spot-mad-g19'], 'gate:20': ['spot-mad-g20'], 'gate:21': ['spot-mad-g21'], 'gate:22': ['spot-mad-g22'], 'gate:23': ['spot-mad-g23'], 'gate:32': ['spot-mad-g32'], 'gate:35': ['spot-mad-g35'], 'wudu:224': ['spot-mad-w224'], 'library:': ['spot-mad-lib', 'spot-mad-libroom'] }
+    madinah: { 'gate:1': ['spot-mad-g1'], 'gate:3': ['spot-mad-g3'], 'gate:17': ['spot-mad-g17'], 'gate:18': ['spot-mad-g18'], 'gate:19': ['spot-mad-g19'], 'gate:20': ['spot-mad-g20'], 'gate:21': ['spot-mad-g21'], 'gate:22': ['spot-mad-g22'], 'gate:23': ['spot-mad-g23'], 'gate:32': ['spot-mad-g32'], 'gate:35': ['spot-mad-g35'], 'wudu:206': ['spot-mad-w206'], 'wudu:224': ['spot-mad-w224'], 'library:': ['spot-mad-lib', 'spot-mad-libroom'] }
   };
   /* one marker can stand for two neighbouring gates, so every number on it is looked up */
   function spotNames(m, p) {
     var T = SPOTPIC[m] || {}, refs = p.k === 'library' ? [''] : String(p.r || '').split(',');
     return refs.reduce(function (out, r) { return out.concat(T[p.k + ':' + r.trim()] || []); }, []);
   }
+  /* small photos in a row that slides sideways; tapping one shows it large, with its credit */
   function spotPhotos(m, p) {
-    return spotNames(m, p).filter(hasPic).map(function (k) {
-      var c = MEDIA.photos[k];
-      return '<figure class="spotpic">' + pic(k, '', c.what) + '<figcaption><b>' + esc(c.what.replace(' (cropped)', '')) + '</b><small>Photo: ' + esc(c.by) + ', ' + esc(c.lic) + ', cropped</small></figcaption></figure>';
-    }).join('');
+    var keys = spotNames(m, p).filter(hasPic);
+    if (!keys.length) return '';
+    return '<div class="pstrip">' + keys.map(function (k) { return '<button class="pthumb" data-act="pic-big" data-k="' + k + '" aria-label="Show this photo larger">' + pic(k, '', MEDIA.photos[k].what) + '</button>'; }).join('') + '</div>';
   }
-  function libraryCard(m) {
-    var P = pinsOf(m), i = -1; P.forEach(function (p, k) { if (p.k === 'library') i = k; });
-    if (i < 0) return '';
-    return '<div class="card"><h3>Library</h3><div class="wcinfo">' + swatch('library') + '<p><b>' + esc(P[i].n) + '</b></p></div><button class="btn small" data-act="hotel-gate" data-m="' + m + '" data-i="' + i + '">Show on map and see details</button></div>';
+  function picBig(m, p) {
+    var k = R.bigPic, c = k && spotNames(m, p).indexOf(k) >= 0 ? MEDIA.photos[k] : null;
+    if (!c) return '';
+    return '<div class="sheet picbig" role="dialog" aria-label="Photo"><div class="sheetcard left"><div class="shead"><p class="hk">Photo</p><button class="btn ghost small" data-act="pic-close">Close</button></div><figure class="spotpic">' + pic(k, '', c.what) + '<figcaption><b>' + esc(c.what.replace(' (cropped)', '')) + '</b><small>Photo: ' + esc(c.by) + ', ' + esc(c.lic) + ', cropped</small></figcaption></figure></div></div>';
+  }
+  /* a washroom only ever shows a photo of itself, with its own number. No stand-ins: someone could go looking for the wrong building. */
+  function washroomLook(m, p) {
+    if (spotNames(m, p).filter(hasPic).length) return p.r === '224' && m === 'madinah' && !p.g ? '<p class="src">In this photo, the sign on this block shows the women’s symbol.</p>' : '';
+    return '<div class="wclook none"><h4>' + (p.r ? 'No photo of washroom ' + esc(p.r) + ' yet' : 'No photo of this washroom yet') + '</h4></div>';
   }
   function pinsOf(m) {
     if (pinCache[m]) return pinCache[m];
@@ -792,6 +911,8 @@
       return { k: 'library', n: LIBRARY[m].n, a: p.a, x: p.x, y: p.y, z: 1, note: LIBRARY[m].note };
     });
     ((INSIDE[m] || {}).marks || []).forEach(function (k) { out.push({ k: 'place', n: k.n, s: k.s, x: k.x, y: k.y, z: k.z, note: k.note }); });
+    /* the haircut spot after sa'i: the official guide's place by Marwah Gate; that the carts are free is from ajel.sa, 16 August 2026 */
+    if (m === 'makkah') out.forEach(function (p, k) { if (p.n === 'Hair cutting for men, next to Marwah Gate') out[k] = { k: 'barber', n: 'Free haircut carts, Marwah Gate', x: p.x, y: p.y, z: 1, note: p.note }; });
     return (pinCache[m] = out);
   }
   function labelsOf(m) { return MAPS[m].labels.concat((INSIDE[m] || {}).labels || []); }
@@ -801,9 +922,21 @@
     return R.map;
   }
   function remember(m) { if (S.masjid !== m) { S.masjid = m; save(); } }
+  /* each tab at the bottom owns its screen: Maps has the map (and, in Makkah, the floors); Classes has the classes */
   function masjidHead(m, mode) {
-    return '<div class="seg2">' + ['makkah', 'madinah'].map(function (x) { return '<button aria-pressed="' + (x === m) + '" data-go="' + mode + '-' + x + '">' + CITY[x] + '</button>'; }).join('') + '</div>' +
-      '<div class="' + (m === 'makkah' ? 'seg3' : 'seg2') + ' pick">' + (m === 'makkah' ? [['map', 'Map'], ['floors', 'Floors'], ['lessons', 'Classes']] : [['map', 'Map'], ['lessons', 'Classes']]).map(function (x) { return '<button aria-pressed="' + (x[0] === mode) + '" data-go="' + x[0] + '-' + m + '">' + x[1] + '</button>'; }).join('') + '</div>';
+    var city = '<div class="seg2">' + ['makkah', 'madinah'].map(function (x) { return '<button aria-pressed="' + (x === m) + '" data-go="' + (mode === 'floors' && x !== 'makkah' ? 'map' : mode) + '-' + x + '">' + CITY[x] + '</button>'; }).join('') + '</div>';
+    if (mode === 'lessons' || m !== 'makkah') return city;
+    return city + '<div class="seg2 pick">' + [['map', 'Map'], ['floors', 'Floors']].map(function (x) { return '<button aria-pressed="' + (x[0] === mode) + '" data-go="' + x[0] + '-' + m + '">' + x[1] + '</button>'; }).join('') + '</div>';
+  }
+  /* on the map, a way back to the step, class or teacher you came from */
+  function backName(r) {
+    var n = (/^(?:stage|details|where)-(\d+)$/.exec(r) || [])[1];
+    return n ? 'Step ' + n : /^count-/.test(r) ? 'Counter' : /^lessons-/.test(r) ? 'Classes' : r === 'plan' ? 'My classes' : /^teacher-/.test(r) ? 'Teacher' : /^help/.test(r) || r === 'card' ? 'Help' : 'Back';
+  }
+  function mapBack() {
+    var T = R.trail, r = T.length ? T[T.length - 1].r : '';
+    if (!r || /^(home|umrah|settings|setup)$/.test(r)) return '';
+    return '<button class="mapback" data-act="back" data-fb="maps">‹ ' + backName(r) + '</button>';
   }
   function swatch(k) { return '<svg class="sw" viewBox="0 0 64 64" aria-hidden="true"><use href="#ic-' + k + '"/></svg>'; }
 
@@ -880,11 +1013,11 @@
 
   /* the map */
   /* the four glossy map icons: defined once for the whole page, then used by the buttons and both maps */
-  var ICONS = '<defs><linearGradient id="ic-gGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#45C98C"/><stop offset="1" stop-color="#0D6B43"/></linearGradient><linearGradient id="ic-gGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE9A3"/><stop offset=".55" stop-color="#E0B24A"/><stop offset="1" stop-color="#A8791C"/></linearGradient><linearGradient id="ic-gWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C8864B"/><stop offset="1" stop-color="#7A471F"/></linearGradient><linearGradient id="ic-gPage" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EBDDBB"/></linearGradient><radialGradient id="ic-gWater" cx=".36" cy=".52" r=".75"><stop offset="0" stop-color="#BDF0FF"/><stop offset=".45" stop-color="#37AEEA"/><stop offset="1" stop-color="#0A5D9E"/></radialGradient><radialGradient id="ic-gRed" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#FF9C8A"/><stop offset=".5" stop-color="#E0432F"/><stop offset="1" stop-color="#8E1D10"/></radialGradient><symbol id="ic-gate" viewBox="0 0 64 64"><ellipse cx="33" cy="58" rx="26" ry="4" fill="#000" opacity=".16"/><path d="M10 56V30C10 17 24 12 32 5c8 7 22 12 22 25v26z" fill="#6E4C0C" transform="translate(3 1)"/><path d="M10 56V30C10 17 24 12 32 5c8 7 22 12 22 25v26z" fill="url(#ic-gGold)"/><path d="M17 56V32c0-9 10-13 15-18 5 5 15 9 15 18v24z" fill="url(#ic-gGreen)"/><path d="M32 15v41" stroke="#06422A" stroke-width="2"/><circle cx="28" cy="40" r="2.4" fill="url(#ic-gGold)"/><circle cx="36" cy="40" r="2.4" fill="url(#ic-gGold)"/><path d="M19 33c0-7 7-11 12-15v10c-5 2-9 5-12 11z" fill="#fff" opacity=".28"/><rect x="6" y="54" width="52" height="5" rx="2" fill="url(#ic-gGold)"/></symbol><symbol id="ic-lesson" viewBox="0 0 64 64"><ellipse cx="32" cy="59" rx="25" ry="3.6" fill="#000" opacity=".16"/><path d="M13 58 38 34l8 3-22 22zM51 58 26 34l-8 3 22 22z" fill="url(#ic-gWood)"/><path d="M3 17c11-6 22-4 29 3 7-7 18-9 29-3l-3 27c-10-4-19-3-26 3-7-6-16-7-26-3z" fill="#0D5C3A"/><path d="M7 14c10-5 19-2 25 4v24c-6-5-15-7-23-4z" fill="url(#ic-gPage)"/><path d="M57 14c-10-5-19-2-25 4v24c6-5 15-7 23-4z" fill="url(#ic-gPage)"/><path d="M12 20c6-1 11 0 15 3M13 26c5-1 10 0 14 3M14 32c5-1 9 0 13 3M52 20c-6-1-11 0-15 3M51 26c-5-1-10 0-14 3M50 32c-5-1-9 0-13 3" stroke="#B3955A" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M32 18v25" stroke="#C9A24B" stroke-width="2"/></symbol><linearGradient id="ic-gMen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FA9F0"/><stop offset="1" stop-color="#0B568F"/></linearGradient><linearGradient id="ic-gWomen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C573C9"/><stop offset="1" stop-color="#6E2575"/></linearGradient><symbol id="ic-wudu" viewBox="0 0 64 64"><ellipse cx="33" cy="60" rx="24" ry="3.4" fill="#000" opacity=".16"/><rect x="6" y="6" width="54" height="54" rx="14" fill="#000" opacity=".28"/><rect x="3" y="3" width="54" height="54" rx="14" fill="url(#ic-gMen)"/><path d="M7 20C7 11 11 7 19 7h22c9 0 13 4 13 11-16-4-31-1-47 8z" fill="#fff" opacity=".2"/><g fill="#fff" transform="translate(-2 -3)"><g transform="translate(32 33) scale(.8) translate(-32 -33)"><circle cx="18" cy="17" r="5.6"/><path d="M12.5 24.5h11q3.5 0 3.5 3.5v13.5h-4V31h-1v22h-4.3V40.5h-1.4V53H12.7V31h-1v10.5h-4V28q0-3.5 3.5-3.5z"/><rect x="31" y="12" width="2.4" height="43" rx="1.2" opacity=".75"/><circle cx="47" cy="17" r="5.6"/><path d="M42.5 24.5h9l7.5 17-3.6 1.6-5.2-11.6h-.8L55.5 44h-4.3v9.5h-4.2V44h-1v9.5h-4.2V44H38.5 l4.4-12.5h-.8l-5.2 11.6-3.6-1.6z"/></g></g></symbol><symbol id="ic-wc-m" viewBox="0 0 64 64"><ellipse cx="33" cy="60" rx="24" ry="3.4" fill="#000" opacity=".16"/><rect x="6" y="6" width="54" height="54" rx="14" fill="#000" opacity=".28"/><rect x="3" y="3" width="54" height="54" rx="14" fill="url(#ic-gMen)"/><path d="M7 20C7 11 11 7 19 7h22c9 0 13 4 13 11-16-4-31-1-47 8z" fill="#fff" opacity=".2"/><g fill="#fff" transform="translate(-2 -3)"><circle cx="32" cy="17" r="5.6"/><path d="M26.5 24.5h11q3.5 0 3.5 3.5v13.5h-4V31h-1v22h-4.3V40.5h-1.4V53H26.7V31h-1v10.5h-4V28q0-3.5 3.5-3.5z"/></g></symbol><symbol id="ic-wc-f" viewBox="0 0 64 64"><ellipse cx="33" cy="60" rx="24" ry="3.4" fill="#000" opacity=".16"/><rect x="6" y="6" width="54" height="54" rx="14" fill="#000" opacity=".28"/><rect x="3" y="3" width="54" height="54" rx="14" fill="url(#ic-gWomen)"/><path d="M7 20C7 11 11 7 19 7h22c9 0 13 4 13 11-16-4-31-1-47 8z" fill="#fff" opacity=".2"/><g fill="#fff" transform="translate(-2 -3)"><circle cx="32" cy="17" r="5.6"/><path d="M27.5 24.5h9l7.5 17-3.6 1.6-5.2-11.6h-.8L40.5 44h-4.3v9.5h-4.2V44h-1v9.5h-4.2V44H23.5 l4.4-12.5h-.8l-5.2 11.6-3.6-1.6z"/></g></symbol><symbol id="ic-help" viewBox="0 0 64 64"><ellipse cx="32" cy="59" rx="20" ry="3.6" fill="#000" opacity=".16"/><circle cx="34" cy="31" r="25" fill="#6E1408"/><circle cx="31" cy="29" r="25" fill="url(#ic-gRed)"/><ellipse cx="26" cy="15" rx="13" ry="7" fill="#fff" opacity=".35" transform="rotate(-22 26 15)"/><circle cx="31" cy="18" r="4.6" fill="#fff"/><rect x="26.5" y="25.5" width="9" height="20" rx="4" fill="#fff"/></symbol><symbol id="ic-library" viewBox="0 0 64 64"><ellipse cx="33" cy="59" rx="26" ry="3.6" fill="#000" opacity=".16"/><rect x="10" y="42" width="47" height="14" rx="3" fill="#0A4C31"/><rect x="7" y="39" width="47" height="14" rx="3" fill="url(#ic-gGreen)"/><rect x="43" y="41" width="9" height="10" fill="url(#ic-gPage)"/><rect x="13" y="28" width="44" height="12" rx="3" fill="#6E4C0C"/><rect x="10" y="26" width="44" height="12" rx="3" fill="url(#ic-gGold)"/><rect x="13" y="28" width="8" height="8" fill="url(#ic-gPage)"/><rect x="16" y="14" width="38" height="12" rx="3" fill="#4F2D12"/><rect x="13" y="12" width="38" height="12" rx="3" fill="url(#ic-gWood)"/><rect x="41" y="14" width="8" height="8" fill="url(#ic-gPage)"/><path d="M16 14h20M13 28h18M10 41h22" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".35"/></symbol></defs>';
+  var ICONS = '<defs><radialGradient id="ic-gDrop" cx=".36" cy=".52" r=".75"><stop offset="0" stop-color="#BDF0FF"/><stop offset=".45" stop-color="#2BA6E8"/><stop offset="1" stop-color="#08528F"/></radialGradient><linearGradient id="ic-gGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#45C98C"/><stop offset="1" stop-color="#0D6B43"/></linearGradient><linearGradient id="ic-gGold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFE9A3"/><stop offset=".55" stop-color="#E0B24A"/><stop offset="1" stop-color="#A8791C"/></linearGradient><linearGradient id="ic-gWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C8864B"/><stop offset="1" stop-color="#7A471F"/></linearGradient><linearGradient id="ic-gPage" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EBDDBB"/></linearGradient><radialGradient id="ic-gWater" cx=".36" cy=".52" r=".75"><stop offset="0" stop-color="#BDF0FF"/><stop offset=".45" stop-color="#37AEEA"/><stop offset="1" stop-color="#0A5D9E"/></radialGradient><radialGradient id="ic-gRed" cx=".38" cy=".3" r=".8"><stop offset="0" stop-color="#FF9C8A"/><stop offset=".5" stop-color="#E0432F"/><stop offset="1" stop-color="#8E1D10"/></radialGradient><symbol id="ic-gate" viewBox="0 0 64 64"><ellipse cx="33" cy="58" rx="26" ry="4" fill="#000" opacity=".16"/><path d="M10 56V30C10 17 24 12 32 5c8 7 22 12 22 25v26z" fill="#6E4C0C" transform="translate(3 1)"/><path d="M10 56V30C10 17 24 12 32 5c8 7 22 12 22 25v26z" fill="url(#ic-gGold)"/><path d="M17 56V32c0-9 10-13 15-18 5 5 15 9 15 18v24z" fill="url(#ic-gGreen)"/><path d="M32 15v41" stroke="#06422A" stroke-width="2"/><circle cx="28" cy="40" r="2.4" fill="url(#ic-gGold)"/><circle cx="36" cy="40" r="2.4" fill="url(#ic-gGold)"/><path d="M19 33c0-7 7-11 12-15v10c-5 2-9 5-12 11z" fill="#fff" opacity=".28"/><rect x="6" y="54" width="52" height="5" rx="2" fill="url(#ic-gGold)"/></symbol><symbol id="ic-lesson" viewBox="0 0 64 64"><ellipse cx="32" cy="59" rx="25" ry="3.6" fill="#000" opacity=".16"/><path d="M13 58 38 34l8 3-22 22zM51 58 26 34l-8 3 22 22z" fill="url(#ic-gWood)"/><path d="M3 17c11-6 22-4 29 3 7-7 18-9 29-3l-3 27c-10-4-19-3-26 3-7-6-16-7-26-3z" fill="#0D5C3A"/><path d="M7 14c10-5 19-2 25 4v24c-6-5-15-7-23-4z" fill="url(#ic-gPage)"/><path d="M57 14c-10-5-19-2-25 4v24c6-5 15-7 23-4z" fill="url(#ic-gPage)"/><path d="M12 20c6-1 11 0 15 3M13 26c5-1 10 0 14 3M14 32c5-1 9 0 13 3M52 20c-6-1-11 0-15 3M51 26c-5-1-10 0-14 3M50 32c-5-1-9 0-13 3" stroke="#B3955A" stroke-width="2" stroke-linecap="round" fill="none"/><path d="M32 18v25" stroke="#C9A24B" stroke-width="2"/></symbol><linearGradient id="ic-gMen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3FA9F0"/><stop offset="1" stop-color="#0B568F"/></linearGradient><linearGradient id="ic-gWomen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C573C9"/><stop offset="1" stop-color="#6E2575"/></linearGradient><symbol id="ic-wudu" viewBox="0 0 64 64"><ellipse cx="33" cy="60" rx="24" ry="3.4" fill="#000" opacity=".16"/><rect x="6" y="6" width="54" height="54" rx="14" fill="#000" opacity=".28"/><rect x="3" y="3" width="54" height="54" rx="14" fill="url(#ic-gMen)"/><path d="M7 20C7 11 11 7 19 7h22c9 0 13 4 13 11-16-4-31-1-47 8z" fill="#fff" opacity=".2"/><g fill="#fff" transform="translate(-2 -3)"><g transform="translate(32 33) scale(.8) translate(-32 -33)"><circle cx="18" cy="17" r="5.6"/><path d="M12.5 24.5h11q3.5 0 3.5 3.5v13.5h-4V31h-1v22h-4.3V40.5h-1.4V53H12.7V31h-1v10.5h-4V28q0-3.5 3.5-3.5z"/><rect x="31" y="12" width="2.4" height="43" rx="1.2" opacity=".75"/><circle cx="47" cy="17" r="5.6"/><path d="M42.5 24.5h9l7.5 17-3.6 1.6-5.2-11.6h-.8L55.5 44h-4.3v9.5h-4.2V44h-1v9.5h-4.2V44H38.5 l4.4-12.5h-.8l-5.2 11.6-3.6-1.6z"/></g></g></symbol><symbol id="ic-wc-m" viewBox="0 0 64 64"><ellipse cx="33" cy="60" rx="24" ry="3.4" fill="#000" opacity=".16"/><rect x="6" y="6" width="54" height="54" rx="14" fill="#000" opacity=".28"/><rect x="3" y="3" width="54" height="54" rx="14" fill="url(#ic-gMen)"/><path d="M7 20C7 11 11 7 19 7h22c9 0 13 4 13 11-16-4-31-1-47 8z" fill="#fff" opacity=".2"/><g fill="#fff" transform="translate(-2 -3)"><circle cx="32" cy="17" r="5.6"/><path d="M26.5 24.5h11q3.5 0 3.5 3.5v13.5h-4V31h-1v22h-4.3V40.5h-1.4V53H26.7V31h-1v10.5h-4V28q0-3.5 3.5-3.5z"/></g></symbol><symbol id="ic-wc-f" viewBox="0 0 64 64"><ellipse cx="33" cy="60" rx="24" ry="3.4" fill="#000" opacity=".16"/><rect x="6" y="6" width="54" height="54" rx="14" fill="#000" opacity=".28"/><rect x="3" y="3" width="54" height="54" rx="14" fill="url(#ic-gWomen)"/><path d="M7 20C7 11 11 7 19 7h22c9 0 13 4 13 11-16-4-31-1-47 8z" fill="#fff" opacity=".2"/><g fill="#fff" transform="translate(-2 -3)"><circle cx="32" cy="17" r="5.6"/><path d="M27.5 24.5h9l7.5 17-3.6 1.6-5.2-11.6h-.8L40.5 44h-4.3v9.5h-4.2V44h-1v9.5h-4.2V44H23.5 l4.4-12.5h-.8l-5.2 11.6-3.6-1.6z"/></g></symbol><symbol id="ic-help" viewBox="0 0 64 64"><ellipse cx="32" cy="59" rx="20" ry="3.6" fill="#000" opacity=".16"/><circle cx="34" cy="31" r="25" fill="#6E1408"/><circle cx="31" cy="29" r="25" fill="url(#ic-gRed)"/><ellipse cx="26" cy="15" rx="13" ry="7" fill="#fff" opacity=".35" transform="rotate(-22 26 15)"/><circle cx="31" cy="18" r="4.6" fill="#fff"/><rect x="26.5" y="25.5" width="9" height="20" rx="4" fill="#fff"/></symbol><symbol id="ic-library" viewBox="0 0 64 64"><ellipse cx="33" cy="59" rx="26" ry="3.6" fill="#000" opacity=".16"/><rect x="10" y="42" width="47" height="14" rx="3" fill="#0A4C31"/><rect x="7" y="39" width="47" height="14" rx="3" fill="url(#ic-gGreen)"/><rect x="43" y="41" width="9" height="10" fill="url(#ic-gPage)"/><rect x="13" y="28" width="44" height="12" rx="3" fill="#6E4C0C"/><rect x="10" y="26" width="44" height="12" rx="3" fill="url(#ic-gGold)"/><rect x="13" y="28" width="8" height="8" fill="url(#ic-gPage)"/><rect x="16" y="14" width="38" height="12" rx="3" fill="#4F2D12"/><rect x="13" y="12" width="38" height="12" rx="3" fill="url(#ic-gWood)"/><rect x="41" y="14" width="8" height="8" fill="url(#ic-gPage)"/><path d="M16 14h20M13 28h18M10 41h22" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".35"/></symbol><symbol id="ic-drop" viewBox="0 0 64 64"><ellipse cx="32" cy="58" rx="18" ry="3.8" fill="#000" opacity=".16"/><path d="M32 3C41 18 52 28 52 39a20 20 0 0 1-40 0C12 28 23 18 32 3z" fill="url(#ic-gDrop)" stroke="#fff" stroke-width="3"/><path d="M22 37c0-7 5-13 8-18-1 7-3 11-2 18 0 4-6 5-6 0z" fill="#fff" opacity=".75"/></symbol><symbol id="ic-acc" viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#fff"/><circle cx="32" cy="32" r="27.5" fill="url(#ic-gMen)"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M28 23v13h12l6 12"/><path d="M28 29h10"/><path d="M20.8 34.8A13 13 0 1 0 41.8 49.5" stroke-width="4.5"/></g><circle cx="28" cy="15" r="5" fill="#fff"/></symbol><symbol id="ic-acc2" viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#0B568F"/><circle cx="32" cy="32" r="26.5" fill="#fff"/><g fill="none" stroke="#0B568F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M28 23v13h12l6 12"/><path d="M28 29h10"/><path d="M20.8 34.8A13 13 0 1 0 41.8 49.5" stroke-width="4.5"/></g><circle cx="28" cy="15" r="5" fill="#0B568F"/></symbol><symbol id="ic-barber" viewBox="0 0 64 64"><circle cx="32" cy="32" r="31" fill="#fff"/><circle cx="32" cy="32" r="27.5" fill="url(#ic-gGreen)"/><g fill="url(#ic-gGold)"><path d="M43 12l5 3-17 27-6-3z"/><path d="M21 12l-5 3 17 27 6-3z"/><path fill-rule="evenodd" d="M21 36a9 9 0 1 0 .1 0zm0 5a4 4 0 1 1-.1 0zM43 36a9 9 0 1 0 .1 0zm0 5a4 4 0 1 1-.1 0z"/></g><circle cx="32" cy="32" r="2.6" fill="#fff"/></symbol></defs>';
   document.body.insertAdjacentHTML('beforeend', '<svg class="sprite" width="0" height="0" aria-hidden="true">' + ICONS + '</svg>');
   function pinsSVG(m, px) {
-    var M = MAPS[m], st = R.map, v = Math.max(M.w, M.h) / st.k, u = v / px, P = pinsOf(m), h = '', x0 = st.cx - v / 2, y0 = st.cy - v / 2;
-    var rank = { lesson: 0, library: 0.5, gate: 1, place: 2, wudu: 3, help: 4, cg: 5 }, zrank = { cg: 0, help: 1, wudu: 2, gate: 3, library: 3.5, lesson: 4, place: 5 }, kept = [];
+    var M = MAPS[m], st = R.map, v = Math.max(M.w, M.h) / st.k, u = v / px * ([1, 1.15, 1.3][S.size] || 1), P = pinsOf(m), h = '', x0 = st.cx - v / 2, y0 = st.cy - v / 2;
+    var rank = { barber: -0.5, lesson: 0, library: 0.5, gate: 1, place: 2, wudu: 3, help: 4, cg: 5 }, zrank = { barber: 6, cg: 0, help: 1, wudu: 2, gate: 3, library: 3.5, lesson: 4, place: 5 }, kept = [];
     function n(a) { return (a * u).toFixed(2); }
     function t(x, y, size, cls, txt, halo) {
       return '<text class="' + cls + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="' + n(size) + '"' + (halo ? ' stroke-width="' + n(3) + '"' : '') + ' text-anchor="middle" dominant-baseline="central">' + esc(txt) + '</text>';
@@ -916,12 +1049,14 @@
       if (p.k === 'gate' && !num) g += icon('gate', x, y, 24);
       else if (p.k === 'gate') g += '<circle class="p-gate" cx="' + x + '" cy="' + y + '" r="' + n(p.z === 1 ? 10.5 : 9) + '"/>' + t(x, y, num.length > 2 ? 7.5 : 9.5, 't-on', num);
       else if (p.k === 'cg') g += '<circle class="p-cg" cx="' + x + '" cy="' + y + '" r="' + n(9) + '" stroke-width="' + n(1.5) + '"/>' + t(x, y, 7, 't-cg', num);
-      else if (p.k === 'wudu') g += icon(p.g ? 'wc-' + p.g : 'wudu', x, y, 25) + (num ? '<rect class="p-wcno" x="' + (x - 11 * u).toFixed(1) + '" y="' + (y + 11 * u).toFixed(1) + '" width="' + n(22) + '" height="' + n(11) + '" rx="' + n(5.5) + '"/>' + t(x, y + 16.5 * u, 8, 't-wcno', num) : '');
+      else if (p.k === 'wudu') g += icon(wcIcon(p), x, y, 25) + (p.t === 'full' ? icon('drop', x + 11 * u, y - 11 * u, 16) : '') + (p.t === 'wudu' && p.g ? '<text class="p-wumw" x="' + x.toFixed(1) + '" y="' + (y + 17 * u).toFixed(1) + '" font-size="' + n(10) + '" stroke-width="' + n(3) + '" text-anchor="middle" dominant-baseline="central">' + (p.g === 'm' ? 'Men' : 'Women') + '</text>' : '') + (num ? '<rect class="p-wcno" x="' + (x - 11 * u).toFixed(1) + '" y="' + (y + 11 * u).toFixed(1) + '" width="' + n(22) + '" height="' + n(11) + '" rx="' + n(5.5) + '"/>' + t(x, y + 16.5 * u, 8, 't-wcno', num) : '');
       else if (p.k === 'help') g += icon('help', x, y, 22);
       else if (p.k === 'library') g += icon('library', x, y, 28);
-      else if (p.k === 'lesson' && p.img) g += '<circle class="p-lesson" cx="' + x + '" cy="' + y + '" r="' + n(15) + '" stroke-width="' + n(2) + '"/><image href="' + p.img + '" x="' + (x - 13 * u).toFixed(1) + '" y="' + (y - 13 * u).toFixed(1) + '" width="' + n(26) + '" height="' + n(26) + '" preserveAspectRatio="xMidYMid slice" clip-path="circle(50%)"/>';
+      else if (p.k === 'barber') g += icon('barber', x, y, 30);
+      else if (p.k === 'lesson' && p.img && false) g += '<circle class="p-lesson" cx="' + x + '" cy="' + y + '" r="' + n(15) + '" stroke-width="' + n(2) + '"/><image href="' + p.img + '" x="' + (x - 13 * u).toFixed(1) + '" y="' + (y - 13 * u).toFixed(1) + '" width="' + n(26) + '" height="' + n(26) + '" preserveAspectRatio="xMidYMid slice" clip-path="circle(50%)"/>';
       else if (p.k === 'lesson') g += icon('lesson', x, y, 30);
       else g += '<circle class="p-place" cx="' + x + '" cy="' + y + '" r="' + n(p.big ? 3 : 4) + '"/>';
+      if (p.acc) g += icon(p.acc === 'yes' ? 'acc' : 'acc2', x - 10 * u, y - 10 * u, 14);
       if (p.k === 'place') labels.push([sel ? 0 : p.big ? 1 : 3, x, y - 11 * u, p.big ? 12 : 10.5, p.s || p.n, 't-place']);
       else if (p.k !== 'lesson' && (sel || (p.k === 'gate' && p.z === 1 && st.k >= 2.4))) labels.push([sel ? 0 : 2, x, y + 18 * u, 10.5, p.n, 't-place']);
       h += g + '</g>';
@@ -955,9 +1090,68 @@
     });
     return out;
   }
+  /* Links to one photo on Google Maps, only where the photo itself shows this place's number or name plate.
+     Each was opened and looked at on 28 Nov 2026. Only the link is kept: no picture from Google is copied into the app. */
+  var GPHOTO = { madinah: {
+    'Badr Gate': { u: 'https://www.google.com/maps/@24.4698581,39.6104899,3a,75y,90t/data=!3m7!1e2!3m5!1sCIHM0ogKEICAgID4mbzShQE!2e10!3e12!7i2160!8i2880', what: 'The photo shows the number 19 beside the door.', by: 'MKK966', when: '2018' },
+    'Uthman ibn Affan Gate': { u: 'https://www.google.com/maps/@24.4699191,39.6123379,3a,75y,90t/data=!3m7!1e2!3m5!1sCIHM0ogKEICAgICegvOf1wE!2e10!3e12!7i1037!8i2048', what: 'The photo shows the gate’s name plate in Arabic. It does not show a gate number.', by: 'MKK966', when: '2022' }
+  } };
+  function gphoto(m, p) {
+    var g = (GPHOTO[m] || {})[p.n];
+    if (!g || p.k !== 'gate') return '';
+    return '<div class="gmaps"><a class="btn ghost small wide" href="' + g.u + '" target="_blank" rel="noopener">See a photo on Google Maps</a><p>' + g.what + '</p><p>Posted on Google Maps by ' + esc(g.by) + ' in ' + g.when + '. It may look different now.</p></div>';
+  }
+  /* a plain Google Maps link to the marker's own position. Nothing of Google's is copied into the app, and only the spot is sent, never where the pilgrim is.
+     A name search was tried and only opened the whole mosque, so the position is used. */
+  function gmaps(m, p) {
+    var P = MAPS[m].proj, lat = P.latN - p.y / P.ky, lon = P.lonW + p.x / P.kx;
+    return '<div class="gmaps"><a class="btn ghost small wide" href="https://www.google.com/maps/search/?api=1&query=' + lat.toFixed(6) + '%2C' + lon.toFixed(6) + '" target="_blank" rel="noopener">Open in Google Maps</a></div>';
+  }
+  /* tapping a washroom brings its picture straight up, over the map */
+  function wcIcon(p) { return p.t === 'wudu' ? 'drop' : p.g ? 'wc-' + p.g : 'wudu'; }
+  var WCTYPE = { wudu: 'Wudu only', full: 'Washroom with wudu', wc: 'Washroom (wudu area not stated)' };
+  function wcKey() {
+    return '<div class="wckey"><span>' + swatch('drop') + 'Wudu only</span><span><i>' + swatch('wudu') + swatch('drop') + '</i>Washroom with wudu</span><span>' + swatch('wudu') + 'Washroom, wudu not stated</span></div>';
+  }
+  function washroomSheet(m, p, i) {
+    return '<div class="sheet mini"><div class="sheetcard left wcsheet"><div class="shead"><p class="hk">' + KIND[p.k] + '</p><button class="btn ghost small" data-act="spot-close">Close</button></div><h3>' + esc(p.n) + '</h3>' +
+      '<p class="wctype ' + p.t + '">' + WCTYPE[p.t] + '</p><p class="wcline">' + swatch(wcIcon(p)) + '<span>Number <b>' + esc(p.r || 'Not on the map') + '</b></span><span>For <b>' + (p.g === 'm' ? 'Men' : p.g === 'f' ? 'Women' : 'Check the sign') + '</b></span></p>' +
+      spotPhotos(m, p) + washroomLook(m, p) + accRow(p) + (p.note ? '<p>' + esc(p.note) + '</p>' : '') + '<button class="btn small wide" data-act="nav" data-i="' + i + '">Guide me here</button>' + gmaps(m, p) + '</div></div>';
+  }
+  /* gates, libraries, help points and the other places: tapping one shows what it looks like, if we have its own photo */
+  function placeSheet(m, p, i) {
+    var photos = spotPhotos(m, p), g = gphoto(m, p);
+    return '<div class="sheet mini"><div class="sheetcard left poisheet"><div class="shead"><p class="hk">' + KIND[p.k] + (p.r && p.k === 'gate' ? ' ' + esc(p.r) : '') + '</p><button class="btn ghost small" data-act="spot-close">Close</button></div><h3>' + esc(p.n) + '</h3>' + (p.a ? '<p class="ar2" lang="ar" dir="rtl">' + esc(p.a) + '</p>' : '') +
+      (photos || '<div class="wclook none"><h4>No photo of this place yet</h4></div>') + accRow(p) + (p.note ? '<p>' + esc(p.note) + '</p>' : '') +
+      '<div class="two"><button class="btn small" data-act="nav" data-i="' + i + '">Guide me here</button>' + (p.k === 'gate' || p.k === 'cg' ? '<button class="btn ghost small" data-act="at-gate" data-i="' + i + '">I’m at this gate</button>' : '') + '</div>' + g + gmaps(m, p) + '</div></div>';
+  }
+  /* ---- how to find a class: a close-up of the app's own map, drawn for that spot, with the gates around it ---- */
+  function findClass(m, p) {
+    var gates = pinsOf(m).filter(function (g) { return g.k === 'gate' && g.r; }).map(function (g) { return { g: g, d: Math.hypot(g.x - p.x, g.y - p.y) }; }).sort(function (a, b) { return a.d - b.d; });
+    var half = Math.max(55, Math.min(190, (gates[1] ? gates[1].d : 90) * 1.5)), w = half * 2, h = w * 0.92, u = w / 360;
+    var marks = gates.filter(function (o) { return Math.abs(o.g.x - p.x) < half - 12 * u && Math.abs(o.g.y - p.y) < h / 2 - 12 * u; });
+    var drawn = [], g = '';
+    marks.forEach(function (o, n) {
+      if (drawn.some(function (q) { return Math.hypot(q.x - o.g.x, q.y - o.g.y) < 21 * u; })) return;
+      drawn.push(o.g);
+      g += '<circle cx="' + o.g.x + '" cy="' + o.g.y + '" r="' + 11 * u + '" fill="#17573F"' + (n < 2 ? ' stroke="#CD2B1E" stroke-width="' + 3.5 * u + '"' : '') + '/><text x="' + o.g.x + '" y="' + o.g.y + '" font-size="' + 11 * u + '" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">' + esc(String(o.g.r).split(',')[0]) + '</text>';
+    });
+    var up = p.y - h / 2, ty = p.y - 52 * u > up + 18 * u ? p.y - 46 * u : p.y + 46 * u;
+    var svg = '<svg viewBox="' + (p.x - half) + ' ' + up + ' ' + w + ' ' + h + '" role="img" aria-label="Close-up map showing where the class is">' + baseSVG(m, false) + g +
+      '<circle cx="' + p.x + '" cy="' + p.y + '" r="' + 21 * u + '" fill="none" stroke="#fff" stroke-width="' + 9 * u + '"/><circle cx="' + p.x + '" cy="' + p.y + '" r="' + 21 * u + '" fill="none" stroke="#CD2B1E" stroke-width="' + 5 * u + '"/><circle cx="' + p.x + '" cy="' + p.y + '" r="' + 7 * u + '" fill="#CD2B1E"/>' +
+      '<rect x="' + (p.x - 66 * u) + '" y="' + (ty - 12 * u) + '" width="' + 132 * u + '" height="' + 24 * u + '" rx="' + 6 * u + '" fill="#CD2B1E"/><text x="' + p.x + '" y="' + ty + '" font-size="' + 11.5 * u + '" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">THE CLASS IS HERE</text></svg>';
+    var near = marks.slice(0, 2).map(function (o) { return String(o.g.r).split(',')[0]; });
+    var num = (String(p.near || '').match(/^Gate (\d+)/) || [])[1];
+    var listed = num && gates.some(function (o) { return String(o.g.r).split(',').map(function (x) { return x.trim(); }).indexOf(num) >= 0; });
+    var steps = [p.near ? 'Head for ' + p.near + (num && !listed && near.length === 2 ? '. It is not on our map; look between Gates ' + near[0] + ' and ' + near[1] : '') : 'Head for the gates circled in red'];
+    if (p.floor) steps.push('Floor: ' + p.floor);
+    steps.push('Look for the teacher’s chair. The listing says: ' + p.n);
+    return '<div class="findpic">' + svg + '<ol>' + steps.map(function (t) { return '<li>' + esc(t) + '</li>'; }).join('') + '</ol><p class="src">A map picture, not a photograph. The marker was placed by hand from the class listing and has not been checked on site.</p></div>';
+  }
   function spotSheet(m, p, i) {
     var D = LES.masjid[m], L = spotLessons(m, p.pid);
-    var h = '<div class="sheet"><div class="sheetcard left"><div class="shead"><p class="hk">Class at this spot</p><button class="btn ghost small" data-act="spot-close">Close</button></div><h3>' + esc(p.n) + '</h3>';
+    var h = '<div class="sheet mini"><div class="sheetcard left"><div class="shead"><p class="hk">Class at this spot</p><button class="btn ghost small" data-act="spot-close">Close</button></div><h3>' + esc(p.n) + '</h3>';
+    h += '<h4 class="findh">How to find it</h4>' + findClass(m, p) + '<h4 class="findh">Classes here</h4>';
     if (!L.length) h += '<p>No classes are listed here in the coming days' + '.</p>';
     L.forEach(function (e, n) {
       if (n) { h += '<p class="more"><b>' + esc(e.d.label) + ', after ' + e.x.s.charAt(0).toUpperCase() + e.x.s.slice(1) + ':</b> ' + esc(e.x.en || e.x.ar) + '</p>'; return; }
@@ -966,27 +1160,22 @@
         '<button class="who2" data-go="teacher-' + m + '-' + esc(x.t) + '">' + face(m, x.t) + '<span class="ct"><b>' + esc(x.en || x.ar) + '</b><small>' + esc(t.en || t.ar || '') + ' · ' + esc(x.lang) + '</small></span></button>' +
         (what ? '<p class="src">What it is: ' + esc(what) + '.</p>' : '') + '<div class="two">' + books(x) + '</div>' + planBtn(m, x) + '</div>';
     });
-    return h + '<div class="two"><button class="btn small" data-act="nav" data-i="' + i + '">Guide me here</button><button class="btn ghost small" data-go="lessons-' + m + '">All lessons</button></div></div></div>';
+    return h + '<div class="two"><button class="btn small" data-act="nav" data-i="' + i + '">Guide me here</button><button class="btn ghost small" data-go="lessons-' + m + '">All lessons</button></div>' + gmaps(m, p) + '</div></div>';
   }
+  /* what the map data says about wheelchairs. It is shown as the data's claim, never as checked. */
+  var ACC = { yes: ['acc', 'Wheelchair accessible', 'Wheelchair accessible, according to the map data. Not checked on site.'], limited: ['acc2', 'Partly wheelchair accessible', 'Partly wheelchair accessible, according to the map data. You may need help.'] };
+  function accRow(p) { var a = ACC[p.acc]; return a ? '<p class="accrow">' + swatch(a[0]) + '<span>' + a[1] + '</span></p>' : ''; }
+  function accKey() { return '<div class="wckey"><span>' + swatch('acc') + 'Wheelchair accessible</span><span>' + swatch('acc2') + 'Partly wheelchair accessible</span><span class="knote">From the map data. Not checked on site.</span></div>'; }
+  /* picking a place shows only a short bar under the map, with a small photo tab above it when we have its photo. Details opens the pop-up. */
   function pinInfo(m) {
     var st = R.map, p = st && st.sel >= 0 ? pinsOf(m)[st.sel] : null;
     if (!p) return '';
-    var h = '<div class="card"><div class="sh"><span class="lab plain">' + KIND[p.k] + (p.r && p.k !== 'wudu' ? ' ' + esc(p.r) : '') + '</span></div><h3>' + esc(p.n) + '</h3>' + (p.a ? '<p class="ar2" lang="ar" dir="rtl">' + esc(p.a) + '</p>' : '');
-    if (p.k === 'wudu') h += '<div class="wcinfo">' + swatch(p.g ? 'wc-' + p.g : 'wudu') + '<dl><dt>Number</dt><dd>' + esc(p.r || 'Not on the map') + '</dd><dt>For</dt><dd>' + (p.g === 'm' ? 'Men' : p.g === 'f' ? 'Women' : 'Check the sign') + '</dd></dl></div>';
-    if (p.note) h += '<p>' + esc(p.note) + '</p>';
-    h += spotPhotos(st.m, p);
-    if (p.k === 'lesson') {
-      h += '<p>' + esc([p.floor, p.near ? 'Near ' + p.near : ''].filter(Boolean).join('. ')) + '. This marker was placed by hand from the written description, so look for the teacher’s chair nearby.</p>';
-      if (p.who && p.who.length) h += '<div class="faces">' + p.who.map(function (id) { var t = (LES.masjid[m].teachers[id] || {}); return '<button class="who2" data-go="teacher-' + m + '-' + esc(id) + '">' + face(m, id) + '<span class="ct"><b>' + esc(t.en || t.ar || '') + '</b></span></button>'; }).join('') + '</div>';
-      var ls = lessonsAt(m, p.pid);
-      if (ls.length) h += '<ul class="plain">' + ls.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
-      h += '<button class="btn ghost small" data-go="lessons-' + m + '">All lessons</button>';
-    }
-    var gi = st.sel, going = R.nav && R.nav.m === m && R.nav.i === gi;
-    if (p.k === 'gate' || p.k === 'cg') h += '<button class="btn ghost small wide" data-act="at-gate" data-i="' + gi + '">I’m at this gate</button>';
-    if (p.k === 'lesson' && R.sheetOff !== m + gi) h += spotSheet(m, p, gi);
-    h += '<button class="btn small wide' + (going ? ' ghost' : '') + '" data-act="' + (going ? 'nav-stop' : 'nav') + '" data-i="' + gi + '">' + (going ? 'Stop guiding me' : 'Guide me here') + '</button>';
-    return h + '</div>';
+    var gi = st.sel, h = picBig(m, p), a = ACC[p.acc];
+    if (R.sheetOn === m + gi) h += p.k === 'lesson' ? spotSheet(m, p, gi) : p.k === 'wudu' ? washroomSheet(m, p, gi) : placeSheet(m, p, gi);
+    if (R.nav && R.nav.m === m && R.nav.i === gi) return h;
+    var keys = spotNames(m, p).filter(hasPic);
+    var tab = keys.length ? '<div class="pintab">' + keys.map(function (k) { return '<button class="pthumb" data-act="pic-big" data-k="' + k + '" aria-label="Show this photo larger">' + pic(k, '', MEDIA.photos[k].what) + '</button>'; }).join('') + '<span>' + (keys.length > 1 ? 'Photos' : 'Photo') + '</span></div>' : '';
+    return h + '<div class="pinwrap">' + tab + '<div class="pinbar"><span><small>' + KIND[p.k] + (p.r && p.k !== 'wudu' ? ' ' + esc(p.r) : '') + '</small><b>' + esc(p.n) + '</b>' + (a ? '<em class="accline">' + swatch(a[0]) + a[1] + '</em>' : '') + '</span><button class="btn small" data-act="spot-open">Details</button></div></div>';
   }
   /* The 3D view needs two library files. They load only when a map is opened; if they cannot load, the flat map is shown. */
   var LIB3D = ['https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', 'https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js', 'scene.js', 'map3d.js'], lib3d = null;
@@ -1042,6 +1231,7 @@
     h += out;
     if (B && B.p) h += '<path d="' + B.p + '" fill="none" stroke="' + c.mLine + '" stroke-opacity="0.45" stroke-width="0.7"/>';
     if (B) B.t.forEach(function (t) {
+      if (/[\u0600-\u06FF]/.test(t[0]) || /Laundry of the Dead/.test(t[0])) return;  /* a stray Arabic street label drew as a row of boxes */
       h += '<text x="' + t[1] + '" y="' + t[2] + '" font-size="' + t[4] + '" font-family="Inter, Arial, sans-serif" font-weight="600" text-anchor="middle" dominant-baseline="central" fill="' + c.text + '" stroke="' + c.halo + '" stroke-width="1.6" stroke-linejoin="round" paint-order="stroke"' + (t[3] ? ' transform="rotate(' + t[3] + ' ' + t[1] + ' ' + t[2] + ')"' : '') + '>' + esc(t[0]) + '</text>';
     });
     return h;
@@ -1083,6 +1273,7 @@
     if (IN && IN.imamLine) line('M' + IN.imamLine.x0 + ' ' + IN.imamLine.y + 'H388M490 ' + IN.imamLine.y + 'H' + IN.imamLine.x1, c.gold, 1, [5, 4]);
     if (B && B.p) { g.globalAlpha = 0.45; line(B.p, c.mLine, 0.7); g.globalAlpha = 1; }
     if (B) B.t.forEach(function (t) {
+      if (/[\u0600-\u06FF]/.test(t[0]) || /Laundry of the Dead/.test(t[0])) return;  /* a stray Arabic street label drew as a row of boxes */
       g.save(); g.translate(t[1], t[2]); if (t[3]) g.rotate(t[3] * Math.PI / 180);
       g.font = '600 ' + t[4] + 'px Inter, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.setLineDash([]);
       g.lineWidth = 1.6; g.strokeStyle = c.halo; g.strokeText(t[0], 0, 0); g.fillStyle = c.text; g.fillText(t[0], 0, 0); g.restore();
@@ -1093,27 +1284,138 @@
     var M = MAPS[m];
     return '<svg id="map" class="map" viewBox="0 0 ' + M.w + ' ' + M.h + '" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Map of ' + esc(M.title) + '">' + baseSVG(m, isDark()) + '<g id="pins"></g></svg>';
   }
+  /* ---- one small search bar on the map: gate numbers or names, washrooms, wudu, libraries, help and class places ---- */
+  var QUICK = ['Closest washroom', 'Wudu', 'Library', 'Help point', 'Wheelchair access'];
+  var FACC = /wheelchairs?( access(ible)?)?|\baccessible\b|step ?free|(acces )?fauteuils?( roulants?)?|kursi roda|tekerlekli sandalye|engelli|وہیل ?چیئر|كرسي متحرك|كراسي متحركة|عربات|عربة/g;
+  /* the words are matched after fnorm(): lower case, accents and Arabic marks removed, "al-" taken off Arabic words */
+  var FKIND = [
+    ['wudu', /wud(h)?u|wudoo|ablutions?|abdest|وضوء|وضو|ميضاة/g],
+    ['wc', /washrooms?|bathrooms?|toilettes?|toilets?|restrooms?|\bwc\b|kamar mandi|kamar kecil|tuvalet(ler)?|lavabo|بیت (ال)?خلا|واش ?روم|ٹوائلٹ|دور(ة|ات) ?(ال)?مياه|حمام(ات)?|مراحيض|مرحاض/g],
+    ['library', /librar(y|ies)|\bbooks?\b|bibliotheques?|perpustakaan|kutuphane|لائبریری|کتب خان[ہه]|مكتب(ة|ات)/g],
+    ['help', /help( ?points?)?|first aid|medical|doctor|clinic|hospital|\blost\b|police|points? d ?aide|\baide\b|secours|bantuan|pertolongan|yard[iı]m|مدد|نقط(ة|ه) مساعد(ة|ه)|مساعد(ة|ه)|اسعاف|مستشفى/g],
+    ['lesson', /class(es)?|lessons?|teacher|shaykh|sheikh|\bcours\b|kelas|pelajaran|kajian|\bders(ler)?|کلاس|دروس|درس/g],
+    ['barber', /hair ?cuts?|barbers?|shave|shaving|tahallul|coiffeurs?|حلاق(ة)?|حلق|تحلل/g],
+    ['gate', /\bgates?\b|\bbab\b|\bdoors?\b|\bportes?\b|\bpintu\b|\bkap[iı](s[iı])?|دروازہ|گیٹ|بوابة|باب/g]
+  ];
+  var FWOMEN = /\b(women|womens|woman|female|ladies|lady|sisters?|femmes?|dames?|wanita|perempuan|bayan(lar)?)\b|kad[iı]n(lar)?|خواتین|عورت(وں|یں)?|نساء|سيدات/g, FMEN = /\b(men|mens|man|male|brothers?|hommes?|messieurs|pria|laki[ -]?laki|erkek(ler)?)\b|مرد(وں)?|حضرات|رجال/g;
+  var FNEAR = /\b(closest|nearest|near me|near|where is|where|the|a|an|to|is|me|find|les plus proches|le plus proche|la plus proche|plus proches?|proches?|ou est|ou sont|les|la|le|des|de|du|d|l|pour|un|une|terdekat|dekat|di mana|di|yang|nerede)\b|en yak[iı]n|yak[iı]n|قریب ترین|قریبی|سب سے|کہاں|ہے|اقرب|وين|اين/g;
+  function fnorm(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f\u064b-\u0655\u0670]/g, '').replace(/[\u2018\u2019']s\b/g, '').replace(/[\u2018\u2019'?!.,\u060c\u061f]/g, ' ')
+      .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x660); }).replace(/(^|\s)(?:\u0644\u0644|\u0648\u0627\u0644|\u0628\u0627\u0644|\u0627\u0644)(?=\S\S)/g, '$1').replace(/\s+/g, ' ').trim();
+  }
+  /* whole phrases in the later languages. They are passed through fnorm() like the typed words, so both sides always match. */
+  var FPHRASE = {
+    acc: ['وہیل چیئر کی رسائی', 'وہیل چیئر', 'akses kursi roda', 'tekerlekli sandalye erişimi', 'tekerlekli sandalye', 'የዊልቸር መግቢያ', 'ዊልቸር'],
+    help: ['مدد کا مقام', 'مدد', 'pos bantuan', 'yardım noktası', 'yardım', 'የእገዛ ቦታ', 'እገዛ'],
+    library: ['لائبریری', 'ቤተ መጻሕፍት', 'ቤተ-መጻሕፍት'],
+    wc: ['بیت الخلا', 'መጸዳጃ ቤት', 'መጸዳጃ', 'ሽንት ቤት'],
+    wudu: ['وضو', 'ውዱእ', 'ውዱ'],
+    f: ['خواتین', 'ሴቶች', 'የሴቶች'],
+    m: ['ወንዶች', 'የወንዶች'],
+    near: ['قریب ترین', 'terdekat', 'en yakın', 'ቅርቡ', 'ቅርብ']
+  };
+  function fphrases(rest) {
+    var got = {}, mine = TR.words || {};
+    Object.keys(FPHRASE).forEach(function (k) {
+      FPHRASE[k].concat(mine[k] || []).map(fnorm).sort(function (a, b) { return b.length - a.length; }).forEach(function (w) {
+        /* whole words only: the Urdu word for wudu is also the start of the Arabic one */
+        /* Chinese is written without spaces, so there the word may sit anywhere */
+        var cjk = /[\u3400-\u9fff]/.test(w), spaced = cjk ? rest : ' ' + rest + ' ', hit = cjk ? w : ' ' + w + ' ';
+        if (w && spaced.indexOf(hit) >= 0) { got[k] = true; rest = spaced.split(hit).join(' ').trim(); }
+      });
+    });
+    got.rest = rest.replace(/\s+/g, ' ').trim();
+    return got;
+  }
+  function findList(m, q) {
+    var rest = fnorm(q), raw = rest, kind = '', gender = '';
+    if (!raw) return null;
+    var X = fphrases(rest); rest = X.rest;
+    if (X.f) gender = 'f'; else if (X.m) gender = 'm';
+    ['wudu', 'wc', 'library', 'help'].forEach(function (k) { if (!kind && X[k]) kind = k; });
+    if (FWOMEN.test(rest)) gender = 'f'; else { FMEN.lastIndex = 0; if (!gender && FMEN.test(rest)) gender = 'm'; }
+    FWOMEN.lastIndex = 0; FMEN.lastIndex = 0;
+    rest = rest.replace(FWOMEN, ' ').replace(FMEN, ' ');
+    var accOnly = !!X.acc; FACC.lastIndex = 0; if (FACC.test(rest)) { accOnly = true; FACC.lastIndex = 0; rest = rest.replace(FACC, ' '); }
+    FKIND.forEach(function (f) { f[1].lastIndex = 0; if (f[1].test(rest)) { if (!kind) kind = f[0]; f[1].lastIndex = 0; rest = rest.replace(f[1], ' '); } });
+    rest = rest.replace(FNEAR, ' ').replace(/\s+/g, ' ').trim();
+    if (!kind && gender) kind = 'anywc';
+    var num = (rest.match(/\d+/) || [])[0] || '', words = rest.replace(/\d+/g, ' ').split(' ').filter(Boolean);
+    if (!kind && !num && !words.length && !accOnly) return { rows: [], kind: '' };
+    var st = R.map, D = LES.masjid[m] || {}, rows = [];
+    pinsOf(m).forEach(function (p, i) {
+      if (kind === 'wudu' && !(p.k === 'wudu' && p.t !== 'wc')) return;
+      if (kind === 'wc' && !(p.k === 'wudu' && p.t !== 'wudu')) return;
+      if (kind === 'anywc' && p.k !== 'wudu') return;
+      if (kind === 'gate' && p.k !== 'gate' && p.k !== 'cg') return;
+      if ((kind === 'library' || kind === 'help' || kind === 'lesson' || kind === 'barber') && p.k !== kind) return;
+      if (gender && p.k === 'wudu' && p.g && p.g !== gender) return;
+      if (accOnly && !p.acc && !/Wheelchair/.test(p.n)) return;
+      var refs = String(p.r || '').split(',').map(function (x) { return x.trim(); }), score = 0;
+      if (num) {
+        if (refs.indexOf(num) >= 0) score = 0;
+        else if (refs.some(function (x) { return x.indexOf(num) === 0; })) score = 2;
+        else return;
+      }
+      if (words.length) {
+        var who = (p.who || []).map(function (id) { var t = (D.teachers || {})[id] || {}; return (t.en || '') + ' ' + (t.ar || ''); }).join(' ');
+        var hay = fnorm([p.n, p.s, p.a, p.near, who].join(' '));
+        if (!words.every(function (w) { return hay.indexOf(w) >= 0; })) return;
+      }
+      var order = p.k === 'gate' ? 0 : p.k === 'wudu' ? 1 : p.k === 'cg' ? 3 : 2;
+      rows.push({ p: p, i: i, score: score, order: order, g: gender && !p.g ? 1 : 0, d: st && st.me ? Math.hypot(p.x - st.me.x, p.y - st.me.y) : null, n: +refs[0] || 9999 });
+    });
+    rows.sort(function (a, b) { return a.score - b.score || (num ? a.order - b.order : 0) || (a.d != null ? a.d - b.d : 0) || a.g - b.g || a.order - b.order || a.n - b.n; });
+    return { rows: rows, kind: kind };
+  }
+  function findRows(m) {
+    var res = findList(m, R.find);
+    if (!res) return '<div class="fquick">' + QUICK.map(function (x) { return '<button data-act="find-quick">' + x + '</button>'; }).join('') + '</div><p class="fnote">Or type a gate number or name.</p>';
+    if (!res.rows.length) return '<p class="fnote">Nothing found on this map. Try a gate number, washroom, wudu, library or help.</p>';
+    var me = R.map && R.map.me, h = '';
+    if (!me && res.kind && res.kind !== 'gate' && res.kind !== 'library') h += '<button class="fnear" data-act="find-near"><i></i><span>Use my location to list the closest first</span></button>';
+    if (me) h += '<p class="fnote">Closest first, measured in a straight line.</p>';
+    h += res.rows.slice(0, 12).map(function (o) {
+      var p = o.p, sub = p.k === 'wudu' ? (p.g === 'm' ? 'For men' : p.g === 'f' ? 'For women' : 'Men or women? Check the sign') : KIND[p.k] + (p.r && (p.k === 'gate' || p.k === 'cg') ? ' ' + p.r : '');
+      return '<button class="frow" data-act="find-go" data-i="' + o.i + '">' + swatch(p.k === 'wudu' ? wcIcon(p) : p.k === 'cg' ? 'gate' : p.k === 'place' ? 'gate' : p.k) + '<span><b>' + esc(p.n) + '</b><small><span>' + esc(sub) + '</span>' + (spotNames(m, p).filter(hasPic).length ? '<em>Has a photo</em>' : '') + (ACC[p.acc] ? '<em class="facc">' + ACC[p.acc][1] + '</em>' : '') + '</small></span>' + (o.d != null ? '<i>' + Math.max(10, Math.round(o.d / 10) * 10) + ' m</i>' : '') + '</button>';
+    }).join('');
+    if (res.rows.length > 12) h += '<p class="fnote">Type more to narrow the list.</p>';
+    return h;
+  }
+  function findBar(m) {
+    return '<div class="findbar' + (R.findOpen ? ' open' : '') + '"><div class="finput"><input type="text" id="find-in" maxlength="40" autocomplete="off" autocorrect="off" enterkeyhint="search" placeholder="Search gate, washroom, library" aria-label="Search this map" value="' + esc(R.find || '') + '"><button class="fclose" data-act="find-close" aria-label="Close search">×</button></div><div class="fres" id="findres">' + (R.findOpen ? findRows(m) : '') + '</div></div>';
+  }
+  function findPaint() { var bar = document.querySelector('.findbar'), res = document.getElementById('findres'); if (!bar || !res || !R.map) return; bar.classList.toggle('open', !!R.findOpen); res.innerHTML = R.findOpen ? findRows(R.map.m) : ''; res.scrollTop = 0; }
+  function findClose() { R.findOpen = false; var el = document.getElementById('find-in'); if (el) el.blur(); findPaint(); }
+  function findGo(i) {
+    var m = R.map.m, p = pinsOf(m)[i]; if (!p) return;
+    if (p.k !== 'place') R.layers[p.k === 'cg' ? 'gate' : p.k] = true;
+    R.find = ''; R.findOpen = false; R.keyOpen = false; R.sheetOn = null; focusPin(m, i); render();
+  }
+  /* the key stays out of the way until it is asked for; it is also where each kind of marker is switched on and off */
+  function mapKey(m) {
+    if (!R.keyOpen) return '';
+    var zc = isDark() ? PAL.night : PAL.day, Z = INSIDE[m] && INSIDE[m].key;
+    return '<div class="mapkey"><div class="khead"><b>Map key</b><button data-act="key" aria-label="Close map key">×</button></div><p>Tap to show or hide.</p><div class="klayers">' +
+      LAYERS.map(function (l) { return '<button data-act="layer" data-k="' + l[0] + '" aria-pressed="' + !!R.layers[l[0]] + '">' + swatch(l[0]) + '<span>' + l[1] + '</span></button>'; }).join('') + '</div>' + wcKey() + accKey() +
+      (Z ? '<div class="kzones">' + Z.map(function (z) { return '<span><i style="background:' + zc[z[0]] + '"></i><span>' + esc(z[1]) + '</span></span>'; }).join('') + '</div>' : '') +
+      '<p>Some gate numbers may be missing or old.</p>' +
+      '<a href="https://alharamain.gov.sa/public/?page=interactive_maps_ar" target="_blank" rel="noopener">Official live map (may work only in Saudi Arabia)</a></div>';
+  }
   function vMap(m) {
     var M = MAPS[m]; if (!M) return vHome();
     mapState(m); remember(m);
     var d3 = is3d();
-    var h = '<section class="pad mappad"><h1 class="vh">' + esc(M.title) + '</h1>' + masjidHead(m, 'map');
+    var h = '<section class="pad mappad"><h1 class="vh">' + esc(M.title) + '</h1>' + masjidHead(m, 'map') + mapBack();
     h += '<div class="mapbox tall' + (R.mapFull ? ' full' : '') + '">' + (d3 ? '<div id="map3d" class="map3dbox"><p class="maploading">Building the 3D view</p></div>' : flatSVG(m)) +
       (HAS3D && !R.no3d ? '<div class="mapmode"><button aria-pressed="' + d3 + '" data-act="mapmode" data-v="3d">3D</button><button aria-pressed="' + !d3 + '" data-act="mapmode" data-v="flat">Flat</button></div>' : '') +
-      '<div class="zoom"><button data-act="zoom" data-v="1.7" aria-label="Zoom in">+</button><button data-act="zoom" data-v="0.59" aria-label="Zoom out">−</button></div>' + (d3 ? '<div class="turn"><button data-act="turn" data-v="45" aria-label="Turn left">↺</button><button class="compass" data-act="north" aria-label="Face north"><span id="needle"><b>▲</b>N</span></button><button data-act="turn" data-v="-45" aria-label="Turn right">↻</button></div>' : '') + '<button class="fullbtn" data-act="map-full">' + (R.mapFull ? 'Close full screen' : 'Full screen') + '</button></div>';
-    if (INSIDE[m] && INSIDE[m].key) { var zc = isDark() ? PAL.night : PAL.day; h += '<div class="zonekey">' + INSIDE[m].key.map(function (z) { return '<span><i style="background:' + zc[z[0]] + '"></i>' + esc(z[1]) + '</span>'; }).join('') + '</div>'; }
-    h += '<div id="pininfo">' + pinInfo(m) + '</div>';
-    h += '<div class="two"><button class="btn ghost small" data-act="zoom" data-v="0">Reset the view</button>' + (d3 ? '<button class="btn ghost small" data-act="tilt">' + (R.topView ? 'Angled view' : 'Top view') + '</button><button class="btn ghost small" data-act="inside">See inside</button>' : '') + '</div>';
-    h += '<div class="chips">' + LAYERS.map(function (l) { return '<button class="chip" data-act="layer" data-k="' + l[0] + '" aria-pressed="' + !!R.layers[l[0]] + '">' + swatch(l[0]) + l[1] + '</button>'; }).join('') + '</div>';
-    h += libraryCard(m);
-    h += '<div id="gpsbox">' + gpsHTML(m) + '</div>';
-    h += '<div class="card"><h3>Which gate?</h3><div class="addrow"><input type="text" inputmode="numeric" id="gate-in" maxlength="12" placeholder="79" aria-label="Gate number"><button class="btn small" data-act="find-gate">Find gate</button></div><button class="btn ghost small wide" data-act="at-gate">I’m at this gate</button></div>';
-    h += '<a class="btn ghost small" href="https://alharamain.gov.sa/public/?page=interactive_maps_ar" target="_blank" rel="noopener">Official live map (may work only in Saudi Arabia)</a>';
-    return h + '<p class="credit">Map © OpenStreetMap contributors. Some gate numbers may be missing or old.</p></section>';
+      '<div class="zoom"><button data-act="zoom" data-v="1.7" aria-label="Zoom in">+</button><button data-act="zoom" data-v="0.59" aria-label="Zoom out">−</button></div>' + (d3 ? '<div class="turn"><button data-act="turn" data-v="45" aria-label="Turn left">↺</button><button class="compass" data-act="north" aria-label="Face north"><span id="needle"><b>▲</b>N</span></button><button data-act="turn" data-v="-45" aria-label="Turn right">↻</button></div>' : '') + '<button class="fullbtn" data-act="map-full">' + (R.mapFull ? 'Close full screen' : 'Full screen') + '</button>' +
+      '<button class="keybtn" data-act="key" aria-pressed="' + !!R.keyOpen + '">Map key</button><button class="locbtn" data-act="locate" aria-pressed="' + !!GPS.on + '"><i></i>My location</button>' + '<div class="viewcol"><button data-act="zoom" data-v="0">Reset</button>' + (d3 ? '<button data-act="tilt">' + (R.topView ? 'Angled view' : 'Top view') + '</button><button data-act="inside">See inside</button>' : '') + '</div><p class="mapcredit">Map © OpenStreetMap contributors</p>' + mapKey(m) + findBar(m) + '</div>';
+    return h + '<div id="gpsbox">' + gpsHTML() + '</div><div id="pininfo">' + pinInfo(m) + '</div></section>';
   }
   function mapOpts(m) {
     var st = R.map;
-    return { pins: pinsOf(m), labels: labelsOf(m), layers: R.layers, sel: st.sel, me: st.me, nav: R.nav && R.nav.m === m ? pinsOf(m)[R.nav.i] : null, dark: isDark(), ground: function (dark, maxW) { return groundCanvas(m, dark, maxW); }, onTurn: function (deg) { var n = document.getElementById('needle'); if (n) n.style.transform = 'rotate(' + deg.toFixed(0) + 'deg)'; }, focus: st.focus, onSelect: function (i) { st.sel = i; if (R.redraw) R.redraw(); } };
+    return { pins: pinsOf(m), labels: labelsOf(m), layers: R.layers, sel: st.sel, me: st.me, nav: R.nav && R.nav.m === m ? pinsOf(m)[R.nav.i] : null, dark: isDark(), ground: function (dark, maxW) { return groundCanvas(m, dark, maxW); }, onTurn: function (deg) { var n = document.getElementById('needle'); if (n) n.style.transform = 'rotate(' + deg.toFixed(0) + 'deg)'; }, focus: st.focus, onSelect: function (i) { st.sel = i; R.sheetOn = null; R.bigPic = null; if (R.redraw) R.redraw(); } };
   }
   function mapSetup() {
     if (!R.map) return;
@@ -1163,7 +1465,8 @@
       if (Object.keys(ptrs).length) return;
       if (was && moved < 8 && e.type === 'pointerup') {
         var el = document.elementFromPoint(e.clientX, e.clientY), g = el && el.closest ? el.closest('[data-pin]') : null;
-        st.sel = g ? +g.getAttribute('data-pin') : -1; R.redraw();
+        st.sel = g ? +g.getAttribute('data-pin') : -1; R.sheetOn = null; R.bigPic = null;
+        R.redraw();
       } else draw();
     }
     svg.addEventListener('pointerup', up); svg.addEventListener('pointercancel', up);
@@ -1171,19 +1474,6 @@
     draw();
   }
   function focusPin(m, i) { var p = pinsOf(m)[i]; mapState(m); R.map.sel = i; R.map.cx = p.x; R.map.cy = p.y; R.map.k = Math.max(R.map.k, 5); R.map.focus = { x: p.x, y: p.y }; }
-  function gateIndex() {
-    var el = document.getElementById('gate-in'), q = el ? el.value.trim().toLowerCase() : '', P = pinsOf(R.map.m), hit = -1;
-    if (!q) { toast('Type a gate number first'); return -1; }
-    P.forEach(function (p, i) { if (hit < 0 && (p.k === 'gate' || p.k === 'cg') && String(p.r || '').split(/,\s*/).indexOf(q) >= 0) hit = i; });
-    P.forEach(function (p, i) { if (hit < 0 && p.k === 'gate' && p.n.toLowerCase().indexOf(q) >= 0) hit = i; });
-    if (hit < 0) toast('That gate is not on this map');
-    return hit;
-  }
-  function findGate() {
-    var hit = gateIndex(), m = R.map.m; if (hit < 0) return;
-    R.layers.gate = true; focusPin(m, hit); render();
-    var box = document.querySelector('.mapbox'); if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
-  }
   /* "I'm at gate N": the pilgrim reads the number off the sign above the door, and the dot goes there.
      Under the roof this is more exact than GPS, and it works with no signal at all. */
   function atGate(i) {
@@ -1191,7 +1481,7 @@
     try { if (GPS.id != null) navigator.geolocation.clearWatch(GPS.id); } catch (e) {}
     GPS.id = null; GPS.on = true; GPS.manual = true;
     st.me = { x: p.x, y: p.y };
-    GPS.msg = 'You placed yourself at ' + (p.n.indexOf('Gate ') === 0 ? p.n : 'Gate ' + String(p.r).split(',')[0] + ', ' + p.n) + '. The dot stays there until you move it or turn on GPS.';
+    GPS.msg = 'Your dot is at ' + (p.n.indexOf('Gate ') === 0 ? p.n : 'Gate ' + String(p.r).split(',')[0] + ', ' + p.n) + '.';
     R.layers.gate = true; st.sel = i; st.cx = p.x; st.cy = p.y; st.k = Math.max(st.k, 4); st.focus = { x: p.x, y: p.y };
     toast('Your dot is at this gate'); render();
     var box = document.querySelector('.mapbox'); if (box && box.scrollIntoView) box.scrollIntoView({ block: 'nearest' });
@@ -1200,7 +1490,7 @@
     var hit = -1;
     pinsOf(m).forEach(function (p, i) { if (p.k === 'lesson' && p.pid === pid) hit = i; });
     if (hit < 0) { toast('That place is not on the map yet'); return; }
-    R.pop = null; R.layers.lesson = true; R.sheetOff = m + hit; focusPin(m, hit); go('map-' + m);
+    R.pop = null; R.layers.lesson = true; R.sheetOn = null; focusPin(m, hit); go('map-' + m);
   }
 
   /* ---- live position: a blue dot where the pilgrim stands. The position never leaves the phone. ---- */
@@ -1220,47 +1510,65 @@
     return 'You are about ' + Math.max(5, Math.round(bd / 5) * 5) + ' m from ' + (best.n.indexOf('Gate ') === 0 ? best.n : 'Gate ' + String(best.r).split(',')[0] + ', ' + best.n) + '.';
   }
   var WIND = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
-  function navHTML() {
+  function navInfo() {
     var st = R.map, p = st && R.nav && R.nav.m === st.m ? pinsOf(st.m)[R.nav.i] : null;
-    if (!p) return '';
-    var h = '<div class="card navcard"><p class="hk">Guiding you to</p><h3>' + esc(p.n) + '</h3>';
-    if (!st.me) h += '<p>' + (GPS.on ? 'Waiting for your position.' : 'Turn on your position below and the app will point the way.') + '</p>';
+    if (!p) return null;
+    var o = { p: p, d: null, w: '' };
+    if (st.me) { var dx = p.x - st.me.x, dy = p.y - st.me.y; o.d = Math.hypot(dx, dy); o.w = WIND[Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) / 45) % 8]; }
+    return o;
+  }
+  /* under the map there is only a short bar, so the map stays large. Details opens the full guidance. */
+  function navHTML() {
+    var o = navInfo(), st = R.map;
+    if (!o) return '';
+    var h = '<div class="navbar"><span><small>Guiding you to</small><b>' + esc(o.p.n) + '</b>';
+    if (!st.me) h += '<em>' + (GPS.on ? 'Waiting for your position.' : 'Tap My location on the map.') + '</em>';
+    else if (o.d < 15) h += '<em>You have arrived</em>';
+    else h += '<em>' + Math.max(10, Math.round(o.d / 10) * 10) + ' m · about ' + Math.max(1, Math.round(o.d / 65)) + ' min</em><i>Walk ' + o.w + '. Straight line only.</i>';
+    return h + '</span><div><button class="btn small" data-act="nav-more">Details</button><button class="btn ghost small" data-act="nav-stop">Stop</button></div></div>' + (R.navMore ? navSheet(o) : '');
+  }
+  function navSheet(o) {
+    var st = R.map, p = o.p, h = '<div class="sheet" role="dialog" aria-label="Guiding you"><div class="sheetcard left"><div class="shead"><p class="hk">Guiding you to</p><button class="btn ghost small" data-act="nav-less">Close</button></div><h3>' + esc(p.n) + '</h3>';
+    if (!st.me) h += '<p>' + (GPS.on ? 'Waiting for your position.' : 'Tap My location on the map, or open your gate and tap I’m at this gate.') + '</p>';
     else {
-      var dx = p.x - st.me.x, dy = p.y - st.me.y, d = Math.hypot(dx, dy), w = WIND[Math.round(((Math.atan2(dx, -dy) * 180 / Math.PI) + 360) / 45) % 8];
-      var up = p.floor && !/ground/i.test(p.floor) ? '<p class="navfloor">This class is on the <b>' + esc(p.floor.toLowerCase()) + '</b>. The line on the map does not show stairs.</p>' : '';
-      h += up;
-      if (d < 15) h += '<p class="navbig">You have arrived</p><p>Look for the teacher’s chair or the sign nearby.</p>';
+      if (p.floor && !/ground/i.test(p.floor)) h += '<p class="navfloor">This class is on the <b>' + esc(p.floor.toLowerCase()) + '</b>. The line on the map does not show stairs.</p>';
+      if (o.d < 15) h += '<p class="navbig">You have arrived</p><p>Look for the teacher’s chair or the sign nearby.</p>';
       else {
-        h += '<p class="navbig">' + Math.max(10, Math.round(d / 10) * 10) + ' m · about ' + Math.max(1, Math.round(d / 65)) + ' min</p><p>Walk <b>' + w + '</b>, along the dotted line on the map. North is at the top in the flat and top views.</p>';
+        h += '<p class="navbig">' + Math.max(10, Math.round(o.d / 10) * 10) + ' m · about ' + Math.max(1, Math.round(o.d / 65)) + ' min</p><p>Walk <b>' + o.w + '</b>, along the dotted line on the map. North is at the top in the flat and top views.</p>';
         if (p.k !== 'gate' && p.k !== 'cg') {
           var best = null, bd = 1e9;
           pinsOf(st.m).forEach(function (g) { if (g.k !== 'gate') return; var q = Math.hypot(g.x - p.x, g.y - p.y); if (q < bd) { bd = q; best = g; } });
           if (best && bd < 260) h += '<p>The nearest gate to it is <b>' + esc(best.n.indexOf('Gate ') === 0 ? best.n : 'Gate ' + String(best.r).split(',')[0] + ', ' + best.n) + '</b>.</p>';
         }
       }
-      h += '<p class="hint">The line is straight. The app does not know walls, barriers or closed paths, so follow the signs and the staff as well. Indoors, GPS can be off by 20 m or more.</p>';
     }
-    return h + '<button class="btn ghost small" data-act="nav-stop">Stop guiding me</button></div>';
+    h += '<p class="hint">The line is straight. The app does not know walls, barriers or closed paths, so follow the signs and the staff as well. Indoors, GPS can be off by 20 m or more.</p>';
+    return h + '<button class="btn ghost small wide" data-act="nav-stop">Stop guiding me</button></div></div>';
   }
   function navStart(i) {
     var st = R.map; if (!st || !(i >= 0)) return;
-    R.nav = { m: st.m, i: i }; R.sheetOff = st.m + i;
+    R.nav = { m: st.m, i: i }; R.sheetOn = null;
     if (!st.me) { if (ENV.preview) { gpsDemo(); return; } if (navigator.geolocation && !GPS.on) { gpsStart(); return; } }
     gpsPaint(false);
     var b = document.getElementById('gpsbox'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' });
   }
   function gpsHTML() {
-    var h = navHTML() + '<div class="card"><h3>Where am I?</h3>' + (GPS.on && GPS.msg ? '<p class="gpsline">' + esc(GPS.msg) + '</p>' : '');
-    if (ENV.preview) h += '<p>This private link cannot read your position. Try a sample.</p><button class="btn ghost small" data-act="gps-demo">' + (GPS.on ? 'Try another sample' : 'Show a sample position') + '</button>';
-    else if (!navigator.geolocation) h += '<p>This phone does not share its position with web pages.</p>';
-    else if (!GPS.on) h += '<button class="btn small" data-act="gps">Show where I am</button>';
-    else h += (GPS.manual && navigator.geolocation ? '<button class="btn small" data-act="gps">Use GPS instead</button>' : '') + '<button class="btn ghost small" data-act="gps-stop">' + (GPS.manual ? 'Remove my dot' : 'Stop showing my position') + '</button>';
-    return h + '</div>';
+    var h = navHTML();
+    if (!GPS.on || !GPS.msg) return h;
+    return h + '<div class="gpsbar"><p class="gpsline">' + esc(GPS.msg) + '</p><button class="btn ghost small" data-act="gps-stop">' + 'Hide my dot</button></div>';
+  }
+  function locate() {
+    if (ENV.preview) { toast('This private link cannot read your position, so here is a sample'); gpsDemo(); }
+    else if (!navigator.geolocation) toast('This phone does not share its position with web pages.');
+    else if (GPS.on && !GPS.manual && R.map && R.map.me) gpsPaint(true);
+    else gpsStart();
   }
   function gpsPaint(recentre) {
     var st = R.map, box = document.getElementById('gpsbox');
     if (!st) return;
     if (box) box.innerHTML = gpsHTML();
+    if (R.findOpen) findPaint();
+    var lb = document.querySelector('.locbtn'); if (lb) lb.setAttribute('aria-pressed', String(!!GPS.on));
     if (recentre && st.me) {
       if (document.getElementById('map3d') && window.UMRAH_3D && R.redraw) { R.redraw(); window.UMRAH_3D.focus(st.me.x, st.me.y); return; }
       st.cx = st.me.x; st.cy = st.me.y; st.k = Math.max(st.k, 4);
@@ -1320,8 +1628,21 @@
   function lid(m, x) { return [m, x.d, x.s, x.t, x.p].join('|'); }
   function planBtn(m, x) {
     var on = !!S.plan[lid(m, x)];
-    return '<button class="btn ' + (on ? 'ghost' : '') + ' small wide" data-act="plan" data-id="' + esc(lid(m, x)) + '" aria-pressed="' + on + '">' + (on ? '✓ In my classes. Remove' : 'Add to my classes') + '</button>';
+    return '<button class="btn ' + (on ? 'ghost' : '') + ' small wide" data-act="plan" data-id="' + esc(lid(m, x)) + '" aria-pressed="' + on + '">' + (on ? '✓ In my classes. Remove' : 'Add to my classes') + '</button>' + (on ? calOffer(lid(m, x)) : '');
   }
+  /* once a class is in "my classes", offer to put it in the person's own calendar */
+  function nextOf(id) { var L = planned(), now = Date.now(); for (var i = 0; i < L.length; i++) if (L[i].a && lid(L[i].m, L[i].x) === id && L[i].b > now) return L[i]; return null; }
+  function calButtons(e) {
+    var id = esc(lid(e.m, e.x));
+    if (ENV.native) return '<button class="btn small wide" data-act="cal-add" data-id="' + id + '" data-at="' + Number(e.a) + '">Add to my phone calendar</button>';
+    return '<a class="btn small wide gcal" href="' + esc(gcal(e)) + '" target="_blank" rel="noopener">Add to Google Calendar</a><button class="btn ghost small wide" data-act="cal-file" data-id="' + id + '" data-at="' + Number(e.a) + '">Other calendars (file)</button>';
+  }
+  function calOffer(id) {
+    var e = nextOf(id);
+    if (!e) return '<p class="hint">No coming date is listed for this class yet, so it cannot go in your calendar.</p>';
+    return '<div class="caloffer">' + calButtons(e) + '<p class="src">Adds one class: ' + esc(e.d.label) + ', about ' + esc(clock(new Date(e.a))) + ' Saudi time. Times are estimates and classes can move or be cancelled.</p></div>';
+  }
+  window.__calSaved = function () { toast('Added to your calendar'); };
   function planned() {
     var out = [];
     ['makkah', 'madinah'].forEach(function (m) {
@@ -1360,8 +1681,8 @@
     L.push('END:VCALENDAR');
     return L.join('\r\n');
   }
-  function icsSave() {
-    var list = planned().filter(function (e) { return e.a; });
+  function icsSave(only) {
+    var list = only || planned().filter(function (e) { return e.a; });
     if (!list.length) { toast('Add a class first'); return; }
     try {
       var url = URL.createObjectURL(new Blob([icsText(list)], { type: 'text/calendar' })), a = document.createElement('a');
@@ -1381,7 +1702,7 @@
       h += '<article class="step lessoncard"><p class="where">About ' + esc(clock(new Date(e.a))) + ' Saudi time, after ' + e.x.s.charAt(0).toUpperCase() + e.x.s.slice(1) + '</p>' +
         '<button class="who2" data-go="teacher-' + e.m + '-' + esc(e.x.t) + '">' + face(e.m, e.x.t) + '<span class="ct"><b>' + esc(e.x.en || e.x.ar) + '</b><small>' + esc(t.en || t.ar || '') + '</small></span></button>' +
         '<p><b>Where: </b>' + esc(p.en || p.ar || '') + '</p><div class="two">' + (p.lat ? '<button class="btn ghost small" data-act="show-place" data-m="' + e.m + '" data-p="' + esc(e.x.p) + '">Show on map</button>' : '') +
-        '<a class="btn ghost small" href="' + esc(gcal(e)) + '" target="_blank" rel="noopener">Google Calendar</a><button class="btn ghost small" data-act="plan" data-id="' + esc(lid(e.m, e.x)) + '">Remove</button></div></article>';
+        '<button class="btn ghost small" data-act="plan" data-id="' + esc(lid(e.m, e.x)) + '">Remove</button></div>' + (e.a ? calButtons(e) : '') + '</article>';
     });
     return h + '<p class="credit">Times are estimates, shown in your phone’s time zone.</p></section>';
   }
@@ -1453,6 +1774,24 @@
     });
     return h + '</div>';
   }
+  /* the days with classes as small tabs, so the day's classes are on screen at once; the whole month opens only when asked for */
+  function dayTabs(m, ds, sel) {
+    var D = LES.masjid[m], loc = TR.locale.day.split('-u-')[0];
+    return '<div class="dtabs" id="dtabs">' + ds.map(function (d) {
+      var p = d.date ? saudiYMD(d.date) : null, mine = D.lessons.filter(function (x) { return x.d === d.key && S.plan[lid(m, x)]; }).length;
+      var top = d.i === 0 ? 'Today' : d.date ? new Intl.DateTimeFormat(loc, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(+p.year, +p.month - 1, +p.day))) : '';
+      var big = p ? p.day : d.label;
+      return '<button class="dtab" data-act="day" data-m="' + m + '" data-v="' + d.key + '" aria-pressed="' + (!!sel && d.key === sel.key) + '"><span>' + esc(top) + '</span><b>' + esc(big) + '</b><small>' + d.n + (d.n === 1 ? ' class' : ' classes') + '</small>' + (mine ? '<i aria-label="In my classes">✓</i>' : '') + '</button>';
+    }).join('') + '</div>';
+  }
+  function dayPicker(m, ds, sel) {
+    var open = !!R.calFull;
+    return '<div class="daypick"><div class="dhead"><b>' + (open ? 'Full calendar' : 'Choose a day') + '</b><button class="calopen" data-act="cal-full" aria-expanded="' + open + '">' + (open ? 'Close calendar' : 'Full calendar') + '</button></div>' + (open ? monthGrid(m, ds, sel) : dayTabs(m, ds, sel)) + '</div>';
+  }
+  function mineButton(none) {
+    var n = planCount();
+    return '<button class="minebtn" data-go="plan"><span class="micon">' + swatch('lesson') + '</span><span class="ct"><b>My classes</b><small>' + (n ? n + ' chosen. Tap to see them' : none) + '</small></span>' + (n ? '<em>' + n + '</em>' : '<span class="chev">›</span>') + '</button>';
+  }
   function vLessons(m) {
     var D = LES.masjid[m]; if (!D || !MAPS[m]) return vHome();
     remember(m);
@@ -1460,11 +1799,11 @@
     ds.forEach(function (d) { if (d.key === R.day[m]) sel = d; });
     if (!sel) sel = ds[0] || null;
     try { when = new Intl.DateTimeFormat(TR.locale.day, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(LES.read)); } catch (e) {}
-    var h = top('Classes', '', MAPS[m].title) + '<section class="pad">' + masjidHead(m, 'lessons');
-    h += '<button class="rowb solo" data-go="plan"><span class="ct"><b>My classes</b><small>' + (planCount() ? planCount() + ' chosen. Add them to your calendar' : 'Pick the lessons you want and add them to your calendar') + '</small></span><span class="chev">›</span></button>';
+    var h = top('Classes', '', MAPS[m].title) + '<section class="pad lpad">' + masjidHead(m, 'lessons');
+    h += mineButton('Pick lessons to add to your calendar');
     if (!sel) h += '<div class="card"><h3>This saved schedule has ended</h3><p>Open the official schedule for today’s lessons. The usual lesson places are still marked on the map.</p></div>';
     else {
-      h += monthGrid(m, ds, sel);
+      h += dayPicker(m, ds, sel);
       h += '<h2 class="gh big">' + esc(sel.label + (sel.i < 2 ? ', ' + sel.sub : ' · ' + sel.sub)) + '</h2>';
       var T = sel.date ? prayerTimes(m, sel.date) : null, now = Date.now(), L = D.lessons.filter(function (x) { return x.d === sel.key; });
       if (!L.length) h += '<p class="hint">No classes are listed for this day. Choose another day.</p>';
@@ -1503,7 +1842,7 @@
   function addHead(r) {
     var el = view.querySelector('header.top'), H = el && headFor(r);
     if (!H || !hasPic(H[0])) return;
-    el.classList.add('c2head');
+    el.classList.add('c2head'); if (r.indexOf('lessons-') === 0) el.classList.add('short');
     el.insertAdjacentHTML('afterbegin', '<span class="hphoto"><img src="p-' + H[0] + '.jpg" alt="" style="object-position:' + (PIC_POS[H[0]] || '50% 50%') + '"></span>' + slash('hline', 97, 70) + '<span class="har" lang="ar" dir="rtl">' + H[1] + '</span>');
   }
   /* which screens belong to Madinah, and so are green */
@@ -1518,12 +1857,12 @@
   function render() {
     document.documentElement.setAttribute('data-size', String(S.size || 0));
     var r = S.setup ? R.route : 'setup', tab = 'home', h;
-    if (r === 'umrah') r = 'stage-' + stepNow();
-    else if (r === 'learn' || r === 'perform') r = 'steps';
+    if (r === 'learn' || r === 'perform') r = 'steps';
     else if (r.indexOf('read-') === 0) r = 'stage-' + r.slice(5);
     if (r === 'setup') { h = vSetup(); tab = S.setup ? 'home' : ''; }
     else if (r.indexOf('doc-') === 0) { h = vDoc(+r.slice(4)); tab = 'prepare'; }
     else if (r === 'prepare' || r === 'prep-duas' || r === 'prep-card' || r === 'prep-docs') { h = vPrepare(r); tab = 'prepare'; }
+    else if (r === 'umrah') { h = vHub(); tab = 'umrah'; }
     else if (r === 'steps') { h = vSteps(); tab = 'umrah'; }
     else if (r.indexOf('lesson-') === 0) { h = vLesson(r.slice(7)); tab = 'umrah'; }
     else if (r.indexOf('stage-') === 0) { h = vStory(+r.slice(6)); tab = 'umrah'; }
@@ -1540,16 +1879,20 @@
     else if (r === 'help') { h = vHelp(); tab = 'help'; }
     else if (r.indexOf('help-') === 0) { h = vHelpItem(r.slice(5)); tab = 'help'; }
     else if (r === 'card') { h = vCard(); tab = 'help'; }
-    else { R.route = 'home'; h = vHome(); }
+    else { R.route = 'home'; if (R.cover) { h = vCover(); tab = ''; } else h = vHome(); }
+    var covered = !!R.cover && r === 'home';
+    document.documentElement.classList.toggle('coveron', covered);
     if (r.indexOf('map-') !== 0 && R.mapFull) { R.mapFull = false; }
     document.documentElement.classList.toggle('mapfull', !!R.mapFull);
-    if (r === 'home' && !R.popDone) { R.popDone = true; try { R.pop = upcoming(); } catch (e) { R.pop = null; } }
+    if (r === 'home' && !covered && !R.popDone) { R.popDone = true; try { R.pop = upcoming(); } catch (e) { R.pop = null; } }
     document.documentElement.classList.toggle('storyon', r.indexOf('stage-') === 0);
     document.documentElement.classList.toggle('green', isGreen(r));
     document.documentElement.classList.toggle('homeon', r === 'home');
-    view.innerHTML = h + (R.pop && (r === 'home' || r.indexOf('lessons-') === 0) ? popup() : '');
+    view.innerHTML = h + (R.pop && !covered && (r === 'home' || r.indexOf('lessons-') === 0) ? popup() : '') + sheetHTML();
     addChrome(r);
     if (document.querySelector('img[data-doc]')) docPaint();
+    var tabsRow = document.getElementById('dtabs'), on = tabsRow ? tabsRow.querySelector('[aria-pressed="true"]') : null;
+    if (on) tabsRow.scrollLeft = Math.max(0, on.offsetLeft - tabsRow.offsetLeft - 70);
     var cals = document.getElementById('cals'), curM = cals ? cals.querySelector('[data-cur]') : null;
     if (curM) cals.scrollLeft = curM.offsetLeft - cals.offsetLeft;
     R.redraw = null;
@@ -1559,9 +1902,19 @@
     if (r.indexOf('lessons-') === 0 || r === 'plan' || r.indexOf('teacher-') === 0) tab = 'classes';
     /* the steps and Get ready live together under the Umrah tab; Help is a button at the top */
     if (tab === 'prepare') tab = 'umrah';
-    if (tab === 'help') tab = 'none';
+    if (tab === 'help') tab = R.lastTab || 'none'; else if (tab) R.lastTab = tab;
     var TL = forClasses() ? TABS_CLASSES : TABS_UMRAH;
     tabs.innerHTML = tab ? TL.map(function (t) { var to = t[0] === 'classes' ? 'lessons-' + (S.masjid || 'makkah') : t[0]; return '<a href="#' + to + '" data-go="' + to + '"' + (t[0] === tab ? ' aria-current="page"' : '') + '><i lang="ar" dir="rtl" aria-hidden="true">' + TAB_AR[t[0]] + '</i><span>' + t[1] + '</span></a>'; }).join('') : '';
+  }
+  /* small pop-ups over the current screen: nothing behind them changes, and closing one leaves you exactly where you were */
+  function sheetHTML() {
+    if (R.sheet === 'start') return '<div class="sheet" role="dialog" aria-label="Start my Umrah"><div class="sheetcard"><h3>Are you setting out now?</h3><p>Start when you leave for your Umrah. The app then keeps your place. Confirm each step when you finish it.</p><button class="btn" data-act="live-yes">Yes, start my Umrah</button><button class="btn ghost" data-act="live-no">Not yet. I’m only reading</button></div></div>';
+    if (R.sheet === 'talbiyah') {
+      var st = stage(2), sp = null;
+      (st ? st.steps : []).forEach(function (x) { if (x.dua === 'talbiyah') sp = x; });
+      return '<div class="sheet" role="dialog" aria-label="Talbiyah"><div class="sheetcard left talb"><div class="shead"><p class="hk">Step 2 · ' + esc(st ? st.where : '') + '</p><button class="btn ghost small" data-act="sheet-close">Close</button></div>' + (sp ? stepHTML(sp) : duaHTML('talbiyah')) + '<button class="btn ghost small wide" data-go="stage-2">Open step 2</button></div></div>';
+    }
+    return '';
   }
   var lock = null;
   function wake() {
@@ -1572,11 +1925,28 @@
       } else if (!need && lock) { lock.release(); lock = null; }
     } catch (e) {}
   }
-  function go(route) {
+  /* Back returns to the screen you came from, at the place you had scrolled to. The trail is the list of screens behind this one.
+     Moving between steps, or between the tabs inside one section, does not add to it. The bar at the bottom starts a new trail. */
+  function fam(r) { return /^stage-/.test(r) ? 'stage' : /^(prepare$|prep-)/.test(r) ? 'prep' : /^(maps$|map-|floors-)/.test(r) ? 'maps' : /^lessons-/.test(r) ? 'lessons' : r; }
+  function trailTo(route) {
+    var T = R.trail, f = fam(route), i;
+    for (i = 0; i < T.length; i++) if (fam(T[i].r) === f) { T.length = i; return; }
+    if (fam(R.route) !== f) T.push({ r: R.route, y: window.pageYOffset || 0 });
+    if (T.length > 12) T.shift();
+  }
+  function go(route, how) {
+    var y = 0;
     if (GPS.on && !/^(maps$|map-)/.test(route)) gpsStop(true);
-    R.route = route; R.ask = '';
+    if (how === 'tab') R.trail = [];
+    else if (how && how.y != null) y = how.y;
+    else trailTo(route);
+    R.route = route; R.cover = false; R.ask = ''; R.calFull = false; R.sheet = null; R.sheetOn = null; R.bigPic = null;
     try { if (location.hash.slice(1) !== route) location.hash = route; } catch (e) {}
-    render(); window.scrollTo(0, 0); wake();
+    render(); window.scrollTo(0, y); wake();
+  }
+  function goBack(fallback) {
+    var e = R.trail.pop();
+    go(e ? e.r : fallback || 'home', { y: e ? e.y : 0 });
   }
 
   /* ---------- what each button does ---------- */
@@ -1587,7 +1957,7 @@
       if (!S.purpose && S.setup) S.purpose = 'both';
       if (!S.purpose) { toast('Choose what brings you here'); return; }
       if (S.purpose !== 'classes' && !(S.gender && S.school && S.route)) { toast('Answer the three questions first'); return; }
-      S.setup = true; R.popDone = false; save(); go('home');
+      var hadSetup = S.setup; S.setup = true; R.popDone = false; save(); if (hadSetup && R.trail.length) goBack('home'); else go('home', 'tab');
     }
     else if (a === 'purpose-both') { if (S.purpose === 'classes' || !S.purpose) S.purpose = 'both'; save(); if (S.gender && S.school && S.route) go('home'); else go('setup'); }
     else if (a === 'ui-lang') { S.ui = t.getAttribute('data-v'); save(); try { window.location.reload(); } catch (e) {} }
@@ -1599,11 +1969,36 @@
       S.duas.push({ t: v, done: false, g: R.duaGroup || 'me', w: R.duaWhen || 'any' }); save(); render();
       el = document.getElementById('dua-in'); if (el) el.focus();
     }
+    else if (a === 'dua-tab') { planRead(); R.duaTab = t.getAttribute('data-v'); R.pdPick = ''; render(); }
+    else if (a.indexOf('plan-') === 0) {
+      planRead(); var P = plan(), v = t.getAttribute('data-v');
+      var flip = function (list) { var j = list.indexOf(v); if (j < 0) list.push(v); else list.splice(j, 1); };
+      if (a === 'plan-who') P.who = v; else if (a === 'plan-topic') { if (P.topic !== v) { P.topic = v; P.refs = []; } } else if (a === 'plan-ref') flip(P.refs); else if (a === 'plan-ws') flip(P.ws);
+      else if (a === 'plan-save') {
+        var W = null; DWHO.forEach(function (x) { if (x[0] === P.who) W = x; });
+        var who = P.name.trim() || W[1], text = P.text.trim() || topicName(P.topic);
+        S.duas.push({ t: (P.who === 'me' ? '' : who + ': ') + text, done: false, g: W[2], w: P.ws[0] || 'any', ws: P.ws.slice(), refs: P.refs.slice(), topic: P.topic });
+        R.plan = null; R.duaTab = 'list'; R.listAt = 'all'; save(); toast('Saved to your list'); render(); window.scrollTo(0, 0); return;
+      }
+      render();
+    }
+    else if (a === 'pd-topic') { R.pdTopic = t.getAttribute('data-v'); R.pdPick = ''; render(); }
+    else if (a === 'pd-pick') { R.pdPick = t.getAttribute('data-v'); R.pdWs = []; render(); }
+    else if (a === 'pd-ws') { var pv = t.getAttribute('data-v'), list = R.pdWs || (R.pdWs = []), pj = list.indexOf(pv); if (pj < 0) list.push(pv); else list.splice(pj, 1); render(); }
+    else if (a === 'pd-save') { var d0 = pdById(t.getAttribute('data-v')); if (d0) { S.duas.push({ t: d0.who + ' (' + d0.src + ')', done: false, g: 'me', w: (R.pdWs || [])[0] || 'any', ws: (R.pdWs || []).slice(), refs: [d0.id], solo: true }); R.pdPick = ''; save(); toast('Added to your list'); render(); } }
+    else if (a === 'list-at') { R.listAt = t.getAttribute('data-v'); render(); }
     else if (a === 'dua-tick') { if (S.duas[i]) { S.duas[i].done = !S.duas[i].done; save(); render(); } }
     else if (a === 'dua-del') { S.duas.splice(i, 1); save(); render(); }
     else if (a === 'read') { S.read[t.getAttribute('data-id')] = true; save(); go('steps'); }
-    else if (a === 'stage-done') { var n = +t.getAttribute('data-n'); S.read['s' + n] = true; if (S.live) S.done[n] = true; save(); go(n < TOTAL ? 'stage-' + (n + 1) : S.live ? 'home' : 'steps'); }
-    else if (a === 'live') { S.live = true; save(); R.look = nextStage() || 1; go('stage-' + R.look); toast('Your Umrah has started. Next step now marks each one done.'); }
+    else if (a === 'stage-done') { var n = +t.getAttribute('data-n'); S.read['s' + n] = true; save(); go(n < TOTAL ? 'stage-' + (n + 1) : S.live ? 'home' : 'steps'); }
+    else if (a === 'step-confirm') { var sc = +t.getAttribute('data-n'); if (S.done[sc]) delete S.done[sc]; else { S.done[sc] = true; S.read['s' + sc] = true; buzz(40); } save(); render(); }
+    else if (a === 'live') { R.sheet = 'start'; render(); }
+    else if (a === 'live-yes') { S.live = true; save(); R.sheet = null; R.look = nextStage() || 1; go('stage-' + R.look); toast('Your Umrah has started. Confirm each step when you finish it.'); }
+    else if (a === 'live-no') { R.sheet = null; if (R.route.indexOf('stage-') === 0) render(); else go('stage-' + (R.look || 1)); }
+    else if (a === 'talbiyah') { R.sheet = 'talbiyah'; render(); }
+    else if (a === 'sheet-close') { R.sheet = null; render(); }
+    else if (a === 'enter') { R.cover = false; render(); window.scrollTo(0, 0); }
+    else if (a === 'back') { goBack(t.getAttribute('data-fb')); }
     else if (a === 'count') {
       var now = Date.now();
       if (now - R.lastTap < 1200) { toast('Counted. One tap for each ' + (k === 'tawaf' ? 'round' : 'lap') + '.'); return; }
@@ -1638,24 +2033,44 @@
     else if (a === 'north') { if (window.UMRAH_3D) window.UMRAH_3D.north(); }
     else if (a === 'mapmode') { S.mapMode = t.getAttribute('data-v'); save(); render(); }
     else if (a === 'tilt') { R.topView = !R.topView; if (window.UMRAH_3D && R.redraw) window.UMRAH_3D.tilt(R.topView); render(); }
-    else if (a === 'find-gate') { findGate(); }
-    else if (a === 'at-gate') { var gi2 = t.getAttribute('data-i'); gi2 = gi2 != null ? +gi2 : gateIndex(); if (gi2 >= 0) atGate(gi2); }
+    else if (a === 'show-barber') { var bi = -1; pinsOf('makkah').forEach(function (p, i) { if (p.k === 'barber') bi = i; }); if (bi >= 0) { R.layers.barber = true; focusPin('makkah', bi); go('map-makkah'); } }
+    else if (a === 'intro') { introPlay(); }
+    else if (a === 'intro-start') { introEnd(); }
+    else if (a === 'find-go') { findGo(+t.getAttribute('data-i')); }
+    else if (a === 'find-near') { locate(); }
+    else if (a === 'find-quick') { R.find = t.textContent.replace(/\s+/g, ' ').trim(); R.findOpen = true; var fi = document.getElementById('find-in'); if (fi) fi.value = R.find; findPaint(); }
+    else if (a === 'find-close') { R.find = ''; var fc = document.getElementById('find-in'); if (fc) fc.value = ''; findClose(); }
+    else if (a === 'key') { R.keyOpen = !R.keyOpen; render(); }
+    else if (a === 'locate') { locate(); }
+    else if (a === 'pic-big' || a === 'pic-close') { R.bigPic = a === 'pic-big' ? k : null; if (R.redraw) R.redraw(); }
+    else if (a === 'spot-open') { if (R.map) R.sheetOn = R.map.m + R.map.sel; if (R.redraw) R.redraw(); }
+    else if (a === 'at-gate') { if (R.map) R.sheetOn = null; atGate(+t.getAttribute('data-i')); }
     else if (a === 'gps') { gpsStart(); }
     else if (a === 'gps-stop') { gpsStop(); }
     else if (a === 'gps-demo') { gpsDemo(); }
     else if (a === 'show-place') { showPlace(t.getAttribute('data-m'), t.getAttribute('data-p')); }
     else if (a === 'cal-go') { var cs = document.getElementById('cals'); if (cs) cs.scrollLeft += (+t.getAttribute('data-v')) * cs.clientWidth; }
-    else if (a === 'day') { R.day[t.getAttribute('data-m')] = t.getAttribute('data-v'); render(); }
-    else if (a === 'spot-close') { if (R.map) { R.sheetOff = R.map.m + R.map.sel; if (R.redraw) R.redraw(); } }
+    else if (a === 'day') { R.day[t.getAttribute('data-m')] = t.getAttribute('data-v'); R.calFull = false; var dx = (document.getElementById('dtabs') || {}).scrollLeft; render(); var nd = document.getElementById('dtabs'); if (nd && dx != null) nd.scrollLeft = dx; }
+    else if (a === 'cal-full') { R.calFull = !R.calFull; render(); }
+    else if (a === 'spot-close') { if (R.map) { R.sheetOn = null; if (R.redraw) R.redraw(); } }
     else if (a === 'map-full') { R.mapFull = !R.mapFull; var mb = document.querySelector('.mapbox'); if (mb) mb.classList.toggle('full', R.mapFull); document.documentElement.classList.toggle('mapfull', R.mapFull); t.textContent = R.mapFull ? 'Close full screen' : 'Full screen'; window.dispatchEvent(new Event('resize')); if (R.redraw) R.redraw(); }
     else if (a === 'pop-close') { R.pop = null; render(); }
     else if (a === 'plan') { var pk = t.getAttribute('data-id'); if (S.plan[pk]) delete S.plan[pk]; else S.plan[pk] = 1; save(); toast(S.plan[pk] ? 'Added to my classes' : 'Removed'); render(); }
     else if (a === 'ics') { icsSave(); }
+    else if (a === 'cal-add' || a === 'cal-file') {
+      var cid = t.getAttribute('data-id'), at = +t.getAttribute('data-at');
+      var ev = planned().filter(function (e) { return lid(e.m, e.x) === cid && Number(e.a) === at; })[0];
+      if (!ev) toast('That date has passed');
+      else if (a === 'cal-file') icsSave([ev]);
+      else { var v = evText(ev); window.webkit.messageHandlers.native.postMessage({ t: 'event', title: v.title, start: Number(ev.a), end: Number(ev.b), place: v.where, notes: v.note }); }
+    }
     else if (a === 'nav') { navStart(+t.getAttribute('data-i')); }
-    else if (a === 'nav-stop') { R.nav = null; gpsPaint(false); }
+    else if (a === 'nav-stop') { if (R.map) R.sheetOn = null; R.nav = null; R.navMore = false; gpsPaint(false); }
+    else if (a === 'nav-more' || a === 'nav-less') { R.navMore = a === 'nav-more'; gpsPaint(false); }
     else if (a === 'inside') { if (window.UMRAH_3D && R.redraw) { window.UMRAH_3D.inside(); } }
     else if (a === 'hotel-find') { hotelFind(); }
     else if (a === 'hotel-pick') { hotelPick(+t.getAttribute('data-i')); }
+    else if (a === 'photo-spot') { var sm = t.getAttribute('data-m'), si = +t.getAttribute('data-i'), sk = pinsOf(sm)[si].k; R.sheetOn = null; R.layers[sk] = true; focusPin(sm, si); go('map-' + sm); }
     else if (a === 'hotel-gate') { var hm = t.getAttribute('data-m'); R.layers.gate = true; focusPin(hm, +t.getAttribute('data-i')); go('map-' + hm); }
     else if (a === 'doc-kind') { R.docKind = t.getAttribute('data-v'); render(); }
     else if (a === 'doc-ask') { R.docDel = +t.getAttribute('data-id'); render(); }
@@ -1664,13 +2079,15 @@
     else if (a === 'dua-when') { R.duaWhen = t.getAttribute('data-v'); render(); }
     else if (a === 'dua-idea') { S.duas.push({ t: t.getAttribute('data-t'), done: false, g: R.duaGroup || 'me', w: R.duaWhen || 'any' }); save(); toast('Added'); render(); }
     else if (a === 'dua-group') { R.duaGroup = t.getAttribute('data-v'); render(); }
-    else if (a === 'listen') { toast('Audio is not recorded yet. A reciter will record it.'); }
   }
   document.addEventListener('click', function (e) {
+    if (R.sheet && e.target && e.target.classList && e.target.classList.contains('sheet')) { R.sheet = null; render(); return; }
+    if (R.sheetOn && e.target && e.target.classList && e.target.classList.contains('mini')) { R.sheetOn = null; if (R.redraw) R.redraw(); return; }
+    if (R.bigPic && e.target && e.target.classList && e.target.classList.contains('picbig')) { R.bigPic = null; if (R.redraw) R.redraw(); return; }
     var t = e.target && e.target.closest ? e.target.closest('[data-go],[data-act]') : null;
     if (!t) return;
     var g = t.getAttribute('data-go');
-    if (g) { e.preventDefault(); go(g); return; }
+    if (g) { e.preventDefault(); go(g, t.closest('#tabs') ? 'tab' : null); return; }
     act(t.getAttribute('data-act'), t);
   });
   function typed(e) {
@@ -1680,33 +2097,65 @@
     else if (t.id === 'f-date') { S.date = t.value; save(); }
     else if (t.id === 'doc-file' && e.type === 'change') { docAdd(t.files && t.files[0]); }
     else if (t.id === 'hotel-q') { R.hotelQ = t.value; }
+    else if (t.id === 'ui-lang' && e.type === 'change') { S.ui = t.value; save(); try { window.location.reload(); } catch (x) {} }
+    else if (t.id === 'find-in' && e.type === 'input') { R.find = t.value; R.findOpen = true; findPaint(); }
   }
+  document.addEventListener('focusin', function (e) { if (e.target && e.target.id === 'find-in' && !R.findOpen) { R.findOpen = true; R.keyOpen = false; var k = document.querySelector('.mapkey'); if (k) k.remove(); findPaint(); } });
+  /* touching the map itself puts the search list away */
+  document.addEventListener('pointerdown', function (e) { if (R.findOpen && e.target && e.target.closest && !e.target.closest('.findbar')) findClose(); }, true);
   document.addEventListener('input', typed);
   document.addEventListener('change', typed);
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target && e.target.id === 'dua-in') { e.preventDefault(); act('dua-add', e.target); }
     if (e.key === 'Enter' && e.target && e.target.id === 'hotel-q') { e.preventDefault(); hotelFind(); }
-    if (e.key === 'Enter' && e.target && e.target.id === 'gate-in') { e.preventDefault(); findGate(); }
+    if (e.key === 'Enter' && e.target && e.target.id === 'find-in') { e.preventDefault(); var first = document.querySelector('#findres .frow'); if (first) findGo(+first.getAttribute('data-i')); else e.target.blur(); }
   });
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('hashchange', function () {
     var h = ''; try { h = location.hash.slice(1); } catch (e) {}
-    if (h && h !== R.route && ROUTE.test(h)) { R.route = h; R.ask = ''; render(); window.scrollTo(0, 0); wake(); }
+    if (h && h !== R.route && ROUTE.test(h)) { if (R.trail.length && R.trail[R.trail.length - 1].r === h) R.trail.pop(); R.route = h; R.cover = false; R.ask = ''; R.sheet = null; render(); window.scrollTo(0, 0); wake(); }
   });
 
   /* ---------- start ---------- */
   var h0 = ''; try { h0 = location.hash.slice(1); } catch (e) {}
   if (h0 && ROUTE.test(h0)) R.route = h0;
   arabicFirst(LES);
+  /* A fresh start: during an Umrah the app opens on the current step; otherwise it opens on the picture screen.
+     Neither happens the very first time (the opening and the questions come first), nor when a link names a screen. */
+  if (S.introSeen && S.setup && !forClasses() && (!h0 || h0 === 'home')) {
+    if (S.live && nextStage()) { R.route = 'stage-' + nextStage(); R.look = nextStage(); }
+    else R.cover = true;
+  }
   render(); wake();
   TR.start();
+  if (!S.introSeen) introPlay();
 
-  /* A newer lesson schedule, when the app sits on its own web address and the phone is online. The saved copy is used otherwise. */
-  if (!ENV.preview && (ENV.lessonsUrl || /^https?:$/.test(location.protocol)) && window.fetch) {
-    fetch(ENV.lessonsUrl || 'lessons.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
-      if (d && d.read && d.masjid && d.read > (LES.read || '')) { LES = arabicFirst(d); pinCache = {}; if (/^(home|maps|map-|lessons-)/.test(R.route)) render(); }
-    }).catch(function () {});
+  /* Newer class lists. The app looks when it opens, and again when it is brought back after a while. A newer list is saved
+     on the phone, so it is still there without internet. A list that is older or broken is ignored. */
+  var LKEY = 'umrahCompanion.lessons', lessonsAsked = 0;
+  function goodLessons(d) {
+    return !!(d && typeof d.read === 'string' && d.masjid && ['makkah', 'madinah'].every(function (m) {
+      var x = d.masjid[m]; return !!(x && Array.isArray(x.lessons) && x.teachers && x.places);
+    }) && d.masjid.makkah.lessons.length + d.masjid.madinah.lessons.length > 0);
   }
+  function useLessons(d) {
+    if (!goodLessons(d) || d.read <= (LES.read || '')) return false;
+    LES = arabicFirst(d); pinCache = {};
+    return true;
+  }
+  function showLessons() { if (!INTRO && !R.sheetOn && /^(home|maps|map-|lessons-|plan|teacher-)/.test(R.route) && !(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))) render(); }
+  function fetchLessons() {
+    if (ENV.preview || !window.fetch || !(ENV.lessonsUrl || /^https?:$/.test(location.protocol))) return;
+    if (Date.now() - lessonsAsked < 2 * 3600 * 1000) return;
+    lessonsAsked = Date.now();
+    fetch(ENV.lessonsUrl || 'lessons.json', { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : null; }).then(function (text) {
+      if (!text) { lessonsAsked = 0; return; }
+      if (useLessons(JSON.parse(text))) { try { window.localStorage.setItem(LKEY, text); } catch (e) {} showLessons(); }
+    }).catch(function () { lessonsAsked = 0; });
+  }
+  try { var kept = window.localStorage.getItem(LKEY); if (kept && useLessons(JSON.parse(kept))) showLessons(); } catch (e) {}
+  fetchLessons();
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') fetchLessons(); });
 
   /* Offline copy: only on a real https address (or with ?sw=1 while testing on this Mac). The private preview page cannot use it. */
   var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);

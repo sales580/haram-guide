@@ -20,9 +20,9 @@
   }
   function buildScene(m) {
     var T = window.THREE, D = window.UMRAH_SCENE[m], scene = new T.Scene(), cx = D.w / 2, cz = D.h / 2;
-    var MB = { pos: [], nor: [], col: [] }, KB = { pos: [], nor: [], col: [] }, pal = D.palette.map(function (c) { return new T.Color(window.HG_LOOK && window.HG_LOOK.recolor ? window.HG_LOOK.recolor(c) : c); });
+    var MB = { pos: [], nor: [], col: [] }, KB = { pos: [], nor: [], col: [] }, TB = { pos: [], nor: [], col: [] }, pal = D.palette.map(function (c) { return new T.Color(window.HG_LOOK && window.HG_LOOK.recolor ? window.HG_LOOK.recolor(c) : c); });
     function push(geom, wall, roof, base, keep) {
-      var B = keep ? KB : MB, pos = B.pos, nor = B.nor, col = B.col;
+      var B = keep === 'top' ? TB : keep ? KB : MB, pos = B.pos, nor = B.nor, col = B.col;
       var g = geom.index ? geom.toNonIndexed() : geom;
       if (!g.attributes.normal) g.computeVertexNormals();
       var p = g.attributes.position.array, n = g.attributes.normal.array;
@@ -45,10 +45,12 @@
     });
     D.solids.forEach(function (s) {
       var p = s.p, wall = pal[s.c], roof = pal[s.rc != null ? s.rc : s.c], wallTop = s.t - (s.rh || 0), i;
-      /* what stays whole when the roofs lift: the Ka'bah, the domes and the minarets */
+      /* when the roofs lift, only the Ka'bah stays whole. Domes and minarets are taken away with the roofs,
+         so nothing is left hanging over the open floor. A domed building keeps its walls, cut like the rest. */
       var ax0 = Infinity, ax1 = -Infinity, az0 = Infinity, az1 = -Infinity;
       for (i = 0; i < p.length; i += 2) { ax0 = Math.min(ax0, p[i]); ax1 = Math.max(ax1, p[i]); az0 = Math.min(az0, p[i + 1]); az1 = Math.max(az1, p[i + 1]); }
-      var keep = D.palette[s.c] === '#1c1c1c' || !!s.r || (s.t > 45 && Math.max(ax1 - ax0, az1 - az0) < 26);
+      var kaaba = D.palette[s.c] === '#1c1c1c', thin = s.t > 45 && Math.max(ax1 - ax0, az1 - az0) < 26;
+      var keep = kaaba ? true : thin ? 'top' : false;
       if (wallTop - s.b > 0.05) {
         var shape = shapeOf(T, p, cx, cz);
         (s.q || []).forEach(function (h) {
@@ -71,7 +73,7 @@
           rg.translate(0, 0.5, 0); rg.scale(n <= 5 ? rx * Math.SQRT2 : rx, s.rh, n <= 5 ? rz * Math.SQRT2 : rz);
         }
         rg.computeVertexNormals(); rg.translate((x0 + x1) / 2 - cx, wallTop, (z0 + z1) / 2 - cz);
-        push(rg, roof, roof, null, keep);
+        push(rg, roof, roof, null, kaaba ? true : 'top');
       }
     });
     function mesh(B, mat) {
@@ -80,11 +82,13 @@
       geo.setAttribute('normal', new T.Float32BufferAttribute(B.nor, 3));
       geo.setAttribute('color', new T.Float32BufferAttribute(B.col, 3));
       var o = new T.Mesh(geo, mat); o.castShadow = true; o.receiveShadow = true; scene.add(o);
+      return o;
     }
     /* the buildings that can be opened: seen from both sides, and cut at head height when the view is close */
     scene.userData.open = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide, clipShadows: true });
     mesh(MB, scene.userData.open);
     mesh(KB, new T.MeshLambertMaterial({ vertexColors: true }));
+    scene.userData.tops = mesh(TB, new T.MeshLambertMaterial({ vertexColors: true }));
     /* soft sky light plus one sun that casts real shadows; the shadow picture is made once, as nothing moves */
     var hemi = new T.HemisphereLight(0xffffff, 0xd2c8b4, 0.66), sun = new T.DirectionalLight(0xfff0d2, 0.42), sc = sun.shadow.camera;
     sun.position.set(-760, 1300, 560); sun.castShadow = true;
@@ -96,7 +100,7 @@
     var pg = new T.PlaneGeometry(1, 1); pg.rotateX(-Math.PI / 2);
     var pm = new T.Mesh(pg, new T.MeshLambertMaterial({ color: 0xffffff })); pm.receiveShadow = true; pm.visible = false; scene.add(pm);
     scene.userData.ground = pm;
-    scene.userData.tris = (MB.pos.length + KB.pos.length) / 9;
+    scene.userData.tris = (MB.pos.length + KB.pos.length + TB.pos.length) / 9;
     return scene;
   }
   function sky(T, top, bottom) {
@@ -147,7 +151,7 @@
   }
 
   /* ---------- markers, drawn as ordinary page elements on top of the picture ---------- */
-  var RANK = { lesson: 0, library: 0.5, gate: 1, place: 2, wudu: 3, help: 4, cg: 5 };
+  var RANK = { barber: -0.5, lesson: 0, library: 0.5, gate: 1, place: 2, wudu: 3, help: 4, cg: 5 };
   function markers() {
     var o = V.opts, T = window.THREE;
     if (!o) return;
@@ -182,9 +186,9 @@
       kept.push({ k: p.k, g: p.g, x: q.s[0], y: q.s[1] });
       var num = String(p.r || '').split(',')[0];
       var text = p.k === 'gate' || p.k === 'cg' ? num : p.k === 'wudu' ? 'W' : p.k === 'help' ? 'H' : p.k === 'lesson' ? 'L' : (p.s || p.n);
-      if (p.k === 'lesson' && p.img) { html += '<button class="pin3 k-face' + (q.sel ? ' sel' : '') + '" data-pin="' + q.i + '" style="left:' + q.s[0].toFixed(1) + 'px;top:' + q.s[1].toFixed(1) + 'px" aria-label="' + esc(p.n) + '"><img src="' + p.img + '" alt=""></button>'; return; }
-      var pic = p.k === 'wudu' || p.k === 'help' || p.k === 'library' || p.k === 'lesson' || (p.k === 'gate' && !num);  /* gates with a number keep the number */
-      html += '<button class="pin3 k-' + p.k + (pic ? ' ic' : '') + (q.sel ? ' sel' : '') + (p.big ? ' big' : '') + '" data-pin="' + q.i + '" style="left:' + q.s[0].toFixed(1) + 'px;top:' + q.s[1].toFixed(1) + 'px" aria-label="' + esc(p.n) + '">' + (pic ? '<svg viewBox="0 0 64 64"><use href="#ic-' + (p.k === 'wudu' && p.g ? 'wc-' + p.g : p.k) + '"/></svg>' + (p.k === 'wudu' && num ? '<em>' + esc(num) + '</em>' : '') : '<span>' + esc(text) + '</span>') + '</button>';
+      if (p.k === 'lesson' && p.img && false) { html += '<button class="pin3 k-face' + (q.sel ? ' sel' : '') + '" data-pin="' + q.i + '" style="left:' + q.s[0].toFixed(1) + 'px;top:' + q.s[1].toFixed(1) + 'px" aria-label="' + esc(p.n) + '"><img src="' + p.img + '" alt=""></button>'; return; }
+      var pic = p.k === 'wudu' || p.k === 'help' || p.k === 'library' || p.k === 'lesson' || p.k === 'barber' || (p.k === 'gate' && !num);  /* gates with a number keep the number */
+      html += '<button class="pin3 k-' + p.k + (pic ? ' ic' : '') + (q.sel ? ' sel' : '') + (p.big ? ' big' : '') + '" data-pin="' + q.i + '" style="left:' + q.s[0].toFixed(1) + 'px;top:' + q.s[1].toFixed(1) + 'px" aria-label="' + esc(p.n) + '">' + (pic ? '<svg viewBox="0 0 64 64"><use href="#ic-' + (p.k !== 'wudu' ? p.k : p.t === 'wudu' ? 'drop' : p.g ? 'wc-' + p.g : 'wudu') + '"/></svg>' + (p.t === 'full' ? '<svg class="dropbadge" viewBox="0 0 64 64"><use href="#ic-drop"/></svg>' : '') + (p.k === 'wudu' && (num || p.t === 'wudu') ? '<em>' + esc(num || (p.g === 'm' ? 'Men' : p.g === 'f' ? 'Women' : 'Wudu')) + '</em>' : '') : '<span>' + esc(text) + '</span>') + (p.acc ? '<svg class="accbadge" viewBox="0 0 64 64"><use href="#ic-acc' + (p.acc === 'yes' ? '' : '2') + '"/></svg>' : '') + '</button>';
     });
     if (o.me && o.nav) {
       var a1 = v.set(o.me.x - c[0], 2, o.me.y - c[1]).project(V.camera).clone(), a2 = v.set(o.nav.x - c[0], 2, o.nav.y - c[1]).project(V.camera).clone();
@@ -206,6 +210,7 @@
       sc.userData.inside = inside;
       if (!V.plane) V.plane = new window.THREE.Plane(new window.THREE.Vector3(0, -1, 0), 3.4);
       sc.userData.open.clippingPlanes = inside ? [V.plane] : []; sc.userData.open.needsUpdate = true;
+      if (sc.userData.tops) sc.userData.tops.visible = !inside;
       V.renderer.shadowMap.needsUpdate = true;
     }
     V.renderer.render(V.scenes[V.cur], V.camera);
@@ -236,7 +241,7 @@
     var mx = -rx * dx * mpp + fx * deep, mz = -rz * dx * mpp + fz * deep;
     t.x += mx; t.z += mz; V.camera.position.x += mx; V.camera.position.z += mz;
   }
-  var G = { pts: null, mode: '', turn: 0, zoom: 0, lift: 0, moved: 0, frame: 0, target: null, noClick: 0 };
+  var G = { pts: null, mode: '', turn: 0, zoom: 0, lift: 0, moved: 0, frame: 0, targets: [], noClick: 0 };
   function read(ev) { var out = []; for (var i = 0; i < ev.touches.length && i < 2; i++) out.push([ev.touches[i].clientX, ev.touches[i].clientY]); return out; }
   function redraw() { if (G.frame) return; G.frame = requestAnimationFrame(function () { G.frame = 0; V.controls.update(); draw(); }); }
   function onMove(ev) {
@@ -263,80 +268,36 @@
     }
     G.pts = now; redraw();
   }
+  /* Each finger reports to the element it first touched (the picture or a marker), so every touched element is watched.
+     Watching only the first one lost the second finger's lift, and the map then stopped answering. */
+  function watch(el, on) {
+    var f = on ? 'addEventListener' : 'removeEventListener';
+    el[f]('touchmove', onMove, { passive: false }); el[f]('touchend', onEnd); el[f]('touchcancel', onEnd);
+  }
+  function release() { G.targets.forEach(function (el) { watch(el, false); }); G.targets = []; G.pts = null; }
   function onEnd(ev) {
     if (ev.touches.length) { G.pts = read(ev); G.mode = ''; G.turn = G.zoom = G.lift = 0; return; }
-    var t = G.target; G.target = null; G.pts = null;
-    if (t) { t.removeEventListener('touchmove', onMove); t.removeEventListener('touchend', onEnd); t.removeEventListener('touchcancel', onEnd); }
+    release();
     if (G.moved > 8) G.noClick = Date.now();
   }
   function onStart(ev) {
     ev.stopImmediatePropagation();
-    if (ev.touches.length === 1) { G.moved = 0; }
+    /* every finger now down is a new one: clear anything left over from a gesture whose end never arrived */
+    if (ev.touches.length === ev.changedTouches.length) { release(); G.moved = 0; }
     G.pts = read(ev); G.mode = ''; G.turn = G.zoom = G.lift = 0;
-    if (!G.target) { G.target = ev.target; G.target.addEventListener('touchmove', onMove, { passive: false }); G.target.addEventListener('touchend', onEnd); G.target.addEventListener('touchcancel', onEnd); }
-  }
-  /* ---------- fingers on the map ----------
-     One finger moves the map. Two fingers pinch to zoom and twist to turn it, all the way round.
-     Two fingers slid up or down together tilt the view. The same works when a finger starts on a marker:
-     the markers are redrawn while the map moves, so the listeners go on the element that was touched. */
-  function orbit(dTheta, dPhi, scale) {
-    var T = window.THREE, c = V.controls, off = V.camera.position.clone().sub(c.target), s = new T.Spherical().setFromVector3(off);
-    s.theta += dTheta || 0;
-    s.phi = Math.max(0.02, Math.min(c.maxPolarAngle, s.phi + (dPhi || 0)));
-    s.radius = Math.max(c.minDistance, Math.min(c.maxDistance, s.radius / (scale || 1)));
-    V.camera.position.copy(c.target).add(off.setFromSpherical(s));
-    V.camera.lookAt(c.target);
-  }
-  function slide(dx, dy) {
-    var T = window.THREE, t = V.controls.target, off = V.camera.position.clone().sub(t), s = new T.Spherical().setFromVector3(off);
-    var mpp = 2 * s.radius * Math.tan(V.camera.fov * Math.PI / 360) / (V.canvas.clientHeight || 600);
-    var fx = -Math.sin(s.theta), fz = -Math.cos(s.theta), rx = Math.cos(s.theta), rz = -Math.sin(s.theta), deep = dy * mpp / Math.max(0.4, Math.cos(s.phi));
-    var mx = -rx * dx * mpp + fx * deep, mz = -rz * dx * mpp + fz * deep;
-    t.x += mx; t.z += mz; V.camera.position.x += mx; V.camera.position.z += mz;
-  }
-  var G = { pts: null, mode: '', turn: 0, zoom: 0, lift: 0, moved: 0, frame: 0, target: null, noClick: 0 };
-  function read(ev) { var out = []; for (var i = 0; i < ev.touches.length && i < 2; i++) out.push([ev.touches[i].clientX, ev.touches[i].clientY]); return out; }
-  function redraw() { if (G.frame) return; G.frame = requestAnimationFrame(function () { G.frame = 0; V.controls.update(); draw(); }); }
-  function onMove(ev) {
-    ev.preventDefault();
-    var now = read(ev), was = G.pts;
-    if (!was || now.length !== was.length) { G.pts = now; G.mode = ''; G.turn = G.zoom = G.lift = 0; return; }
-    if (now.length === 1) {
-      var dx = now[0][0] - was[0][0], dy = now[0][1] - was[0][1];
-      G.moved += Math.abs(dx) + Math.abs(dy);
-      if (G.moved > 6) slide(dx, dy); else return;
-    } else {
-      var a0 = Math.atan2(was[1][1] - was[0][1], was[1][0] - was[0][0]), a1 = Math.atan2(now[1][1] - now[0][1], now[1][0] - now[0][0]);
-      var turn = Math.atan2(Math.sin(a1 - a0), Math.cos(a1 - a0));
-      var d0 = Math.hypot(was[1][0] - was[0][0], was[1][1] - was[0][1]) || 1, d1 = Math.hypot(now[1][0] - now[0][0], now[1][1] - now[0][1]) || 1;
-      var cx = (now[0][0] + now[1][0] - was[0][0] - was[1][0]) / 2, cy = (now[0][1] + now[1][1] - was[0][1] - was[1][1]) / 2;
-      var m0 = now[0][1] - was[0][1], m1 = now[1][1] - was[1][1];
-      G.moved += 20; G.turn += turn; G.zoom += Math.log(d1 / d0); G.lift += m0 * m1 > 0 ? cy : 0;
-      if (!G.mode) {
-        if (Math.abs(G.turn) > 0.07 || Math.abs(G.zoom) > 0.07) G.mode = 'spin';
-        else if (Math.abs(G.lift) > 16) G.mode = 'tilt';
-      }
-      if (G.mode === 'tilt') orbit(0, -cy * 0.006, 1);
-      else if (G.mode === 'spin') { orbit(turn, 0, d1 / d0); slide(cx, cy); }
+    for (var i = 0; i < ev.changedTouches.length; i++) {
+      var el = ev.changedTouches[i].target;
+      if (G.targets.indexOf(el) < 0) { G.targets.push(el); watch(el, true); }
     }
-    G.pts = now; redraw();
-  }
-  function onEnd(ev) {
-    if (ev.touches.length) { G.pts = read(ev); G.mode = ''; G.turn = G.zoom = G.lift = 0; return; }
-    var t = G.target; G.target = null; G.pts = null;
-    if (t) { t.removeEventListener('touchmove', onMove); t.removeEventListener('touchend', onEnd); t.removeEventListener('touchcancel', onEnd); }
-    if (G.moved > 8) G.noClick = Date.now();
-  }
-  function onStart(ev) {
-    ev.stopImmediatePropagation();
-    if (ev.touches.length === 1) { G.moved = 0; }
-    G.pts = read(ev); G.mode = ''; G.turn = G.zoom = G.lift = 0;
-    if (!G.target) { G.target = ev.target; G.target.addEventListener('touchmove', onMove, { passive: false }); G.target.addEventListener('touchend', onEnd); G.target.addEventListener('touchcancel', onEnd); }
   }
   function init() {
     var T = window.THREE;
     V.canvas = document.createElement('canvas'); V.canvas.className = 'map3d';
     V.renderer = new T.WebGLRenderer({ canvas: V.canvas, antialias: true, powerPreference: 'low-power' });
+    /* the phone can drop 3D graphics, for example after the app has been in the background: ask for them back and draw again */
+    V.canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); }, false);
+    V.canvas.addEventListener('webglcontextrestored', function () { G.frame = 0; if (V.renderer) V.renderer.shadowMap.needsUpdate = true; size(); draw(); }, false);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) { release(); return; } if (G.frame) { cancelAnimationFrame(G.frame); G.frame = 0; } if (V.host && V.host.isConnected) { size(); draw(); } });
     V.renderer.localClippingEnabled = true; V.renderer.shadowMap.enabled = true; V.renderer.shadowMap.type = T.PCFSoftShadowMap; V.renderer.shadowMap.autoUpdate = false;
     V.camera = new T.PerspectiveCamera(40, 1, 8, 12000);
     V.controls = new T.MapControls(V.camera, V.canvas);
@@ -381,6 +342,14 @@
       return V.scenes[m].userData.tris;
     },
     update: function (opts) { V.opts = opts; theme(); draw(); },
+    /* a place picked low on the screen would sit behind its pop-up: slide the map so it is in the middle, without changing the zoom */
+    reveal: function (x, y) {
+      if (!V.host || !V.camera) return;
+      var c = centreOf(V.cur), w = new window.THREE.Vector3(x - c[0], 0, y - c[1]), s = w.clone().project(V.camera);
+      if ((1 - s.y) / 2 < 0.46) return;
+      var d = w.sub(V.controls.target); d.y = 0;
+      V.controls.target.add(d); V.camera.position.add(d); V.controls.update(); draw();
+    },
     focus: function (x, y) {
       var c = centreOf(V.cur), t = V.controls.target, dir = V.camera.position.clone().sub(t).normalize();
       t.set(x - c[0], 0, y - c[1]);

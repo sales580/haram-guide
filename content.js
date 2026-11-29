@@ -85,7 +85,7 @@ window.UMRAH_CONTENT = {
 
   stages: [
     {
-      id: 1, title: "Get ready", where: "At home, your hotel or the airport",
+      id: 1, title: "Prepare for ihram", where: "At home, your hotel or the airport",
       summary: "Wash and put on your ihram clothes before you reach the miqat.",
       steps: [
         { l: "sunnah", h: "Tidy up and bathe", t: "Trim your nails and remove unwanted hair if you need to, then take a full bath (ghusl).", src: "Tirmidhi 830" },
@@ -324,7 +324,7 @@ window.UMRAH_CONTENT = {
       title: "Phone and money",
       items: [
         { id: "app", t: "Open this guide once before you fly", n: "So it is saved on your phone and works without internet" },
-        { id: "card", t: "Fill in your hotel card", n: "In Get ready, under Hotel" },
+        { id: "card", t: "Fill in your hotel card", n: "In Get ready, under Hotel card" },
         { id: "sim", t: "Phone plan for Saudi Arabia", n: "Roaming, an eSIM or a local SIM" },
         { id: "power", t: "Power bank and charging cable", n: "" },
         { id: "adapter", t: "Plug adapter", n: "Saudi Arabia uses the British three-pin plug (type G)" },
@@ -336,7 +336,7 @@ window.UMRAH_CONTENT = {
       items: [
         { id: "learn", t: "Read the ten steps", n: "In the Umrah tab" },
         { id: "talbiyah", t: "Learn the Talbiyah by heart", n: "" },
-        { id: "dualist", t: "Write your dua list", n: "In Get ready, under Duas" },
+        { id: "dualist", t: "Write your dua list", n: "In Get ready, under My duas" },
         { id: "forgive", t: "Ask forgiveness from family and friends", n: "" },
         { id: "debts", t: "Settle or write down your debts", n: "" },
         { id: "meet", t: "Agree a meeting point with your group", n: "" }
