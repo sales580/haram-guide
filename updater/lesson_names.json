@@ -1,0 +1,237 @@
+{
+ "_about": "English for the official lesson schedule. Teacher names and book titles are our own transliterations; the app always shows the official Arabic beside them. Place positions (lat, lon) were set by hand from the written descriptions and are approximate.",
+ "slots": {
+  "بعد الفجر": "fajr",
+  "بعد الظهر": "dhuhr",
+  "بعد العصر": "asr",
+  "بعد المغرب": "maghrib",
+  "بعد العشاء": "isha"
+ },
+ "languages": [
+  [
+   "أردو",
+   "Urdu"
+  ],
+  [
+   "إنجليز",
+   "English"
+  ],
+  [
+   "انجليز",
+   "English"
+  ],
+  [
+   "إندونيس",
+   "Indonesian"
+  ],
+  [
+   "اندونيس",
+   "Indonesian"
+  ],
+  [
+   "ملايو",
+   "Malay"
+  ],
+  [
+   "فرنسي",
+   "French"
+  ],
+  [
+   "بنغال",
+   "Bengali"
+  ],
+  [
+   "هوسا",
+   "Hausa"
+  ],
+  [
+   "فارسي",
+   "Persian"
+  ],
+  [
+   "التركية",
+   "Turkish"
+  ]
+ ],
+ "teachers": {
+  "madinah": {
+   "22": "Shaykh Ibrahim ibn Ibrahim at-Turki",
+   "23": "Shaykh Prof. Badr ibn Nasir al-Badr",
+   "25": "Shaykh Prof. Sulayman ibn Salimullah ar-Ruhayli",
+   "26": "Shaykh Dr. Salih ibn Sa'd as-Suhaymi",
+   "27": "Shaykh Dr. Salih ibn Abdullah al-Abud",
+   "28": "Shaykh Dr. Abdul-Muhsin ibn Muhammad al-Qasim",
+   "29": "Shaykh Prof. Abdullah ibn Muhammad al-Amin",
+   "30": "Shaykh Prof. Abdullah ibn Ibrahim az-Zahim",
+   "32": "Shaykh Prof. Abdur-Razzaq ibn Abdul-Muhsin al-Badr",
+   "33": "Shaykh Prof. Abdus-Salam ibn Salim as-Suhaymi",
+   "34": "Shaykh Dr. Ali ibn Abdur-Rahman al-Hudhayfi",
+   "36": "Shaykh Dr. Ali ibn Fahd Aba Butayn",
+   "37": "Shaykh Prof. Mas'ud ibn Bashir al-Muhammadi",
+   "38": "Shaykh Prof. Muhammad Sa'd ibn Ahmad al-Yubi",
+   "40": "Shaykh Dr. Abdul-Aziz ibn Raji as-Sa'idi"
+  },
+  "makkah": {
+   "5": "Shaykh Dr. Abdur-Rahman ibn Abdul-Aziz as-Sudays",
+   "9": "Shaykh Prof. Ali ibn Nufay' al-Ulyani",
+   "10": "Shaykh Prof. Ghalib ibn Muhammad al-Hamidhi",
+   "11": "Shaykh Prof. Hamzah ibn Husayn al-Fi'r",
+   "12": "Shaykh Prof. Wasiullah ibn Muhammad Abbas",
+   "13": "Shaykh Dr. Abdur-Rahman ibn Muhammad al-Qarni",
+   "14": "Shaykh Dr. Talal ibn Muhammad Abun-Nur",
+   "15": "Shaykh Dr. Hasan ibn Abdul-Hamid Bukhari",
+   "16": "Shaykh Prof. Khalid ibn Muhammad ibn Arus Abdul-Qadir",
+   "17": "Shaykh Dr. Yusuf ibn Abdullah al-Wabil",
+   "18": "Shaykh Prof. Ghazi ibn Murshid al-Utaybi",
+   "20": "Shaykh Dr. Sulayman ibn Wa'il at-Tuwayjiri"
+  }
+ },
+ "titles": {
+  "تفسير السعدي": "Tafsir as-Sa'di",
+  "كتاب الاعتصام بالكتاب والسنة من صحيح البخاري": "Sahih al-Bukhari: the Book of Holding Fast to the Qur'an and Sunnah",
+  "كتاب منهج السالكين": "Manhaj as-Salikin",
+  "جامع الإمام الترمذي": "Jami' at-Tirmidhi",
+  "كتاب صحيح الترغيب والترهيب": "Sahih at-Targhib wat-Tarhib",
+  "كتاب دليل الطالب": "Dalil at-Talib",
+  "كتاب التوحيد": "Kitab at-Tawhid",
+  "كتاب الداء والدواء": "Ad-Da' wad-Dawa' (The Disease and the Cure)",
+  "كتاب بداية المجتهد": "Bidayat al-Mujtahid",
+  "كتاب فتح المجيد شرح كتاب التوحيد": "Fath al-Majid, a commentary on Kitab at-Tawhid",
+  "صحيح مسلم": "Sahih Muslim",
+  "تفسير البغوي": "Tafsir al-Baghawi",
+  "كتاب شرح كتاب التوحيد": "A commentary on Kitab at-Tawhid",
+  "كتاب زاد المستقنع": "Zad al-Mustaqni'",
+  "كتاب بلوغ المرام": "Bulugh al-Maram",
+  "منظومة البيقونية": "Al-Bayquniyyah",
+  "كتاب قواعد الأسماء والصفات": "Principles of the Names and Attributes",
+  "كتاب شرح عمدة الأحكام للشيخ صالح الفوزان": "Shaykh Salih al-Fawzan's commentary on Umdat al-Ahkam",
+  "كتاب العقيدة الواسطية": "Al-Aqidah al-Wasitiyyah",
+  "كتاب نيل الأوطار من منتقى الأخبار": "Nayl al-Awtar",
+  "كتاب عمدة الطالب": "Umdat at-Talib",
+  "كتاب المحرر لابن عبد الهادي": "Al-Muharrar by Ibn Abdul-Hadi",
+  "شرح صحيح مسلم": "A commentary on Sahih Muslim",
+  "شرح كتاب صحيح مسلم": "A commentary on Sahih Muslim",
+  "تفسير القران لغة أردو": "Tafsir of the Qur'an",
+  "تفسير السور المئين": "Tafsir of the Mi'in surahs",
+  "شرح كتاب عمدة الفقه لشيخ الاسلام ابن تيمية": "Ibn Taymiyyah's commentary on Umdat al-Fiqh",
+  "القول المفيد شرح كتاب التوحيد لابن عثيمين": "Al-Qawl al-Mufid, Ibn Uthaymin's commentary on Kitab at-Tawhid",
+  "شرح كتاب الأذكار للنووي": "A commentary on al-Adhkar by an-Nawawi",
+  "تفسير ابن كثير": "Tafsir Ibn Kathir",
+  "سورة النساء من تفسير البغوي": "Surah an-Nisa from Tafsir al-Baghawi",
+  "العقيدة الطحاوية تلخيص روضة الناظر للبعلي": "Al-Aqidah at-Tahawiyyah, and al-Ba'li's abridgement of Rawdat an-Nazir",
+  "شرح مختصر معارج القبول": "A commentary on the abridged Ma'arij al-Qabul",
+  "شرح رياض الصالحين تلخيص روضة الناظر": "A commentary on Riyad as-Salihin, and the abridgement of Rawdat an-Nazir",
+  "شرح كتاب تيسير العزيز الحميد في شرح كتاب التوحيد": "Taysir al-Aziz al-Hamid, a commentary on Kitab at-Tawhid",
+  "شرح منتقى الاخبار": "A commentary on Muntaqa al-Akhbar",
+  "مختصر التحرير لابن النجار": "Mukhtasar at-Tahrir by Ibn an-Najjar",
+  "شرح مختصر الخرقي": "A commentary on Mukhtasar al-Khiraqi",
+  "زاد المعاد في هدي خير العباد": "Zad al-Ma'ad"
+ },
+ "places": {
+  "madinah": {
+   "22": {
+    "en": "Northern expansion, to the right of Umar ibn al-Khattab Gate",
+    "near": "Gate 18",
+    "lat": 24.469681,
+    "lon": 39.610254
+   },
+   "23": {
+    "en": "First Saudi expansion, between the two courtyards",
+    "near": "the centre of the masjid",
+    "lat": 24.468306,
+    "lon": 39.611182
+   },
+   "24": {
+    "en": "Northern expansion, on your right as you enter from King Fahd Gate",
+    "near": "Gate 21",
+    "lat": 24.46966,
+    "lon": 39.61094
+   },
+   "25": {
+    "en": "Second courtyard, in front of Uthman Gate",
+    "near": "the eastern courtyard",
+    "lat": 24.468568,
+    "lon": 39.611261
+   },
+   "29": {
+    "en": "First Saudi expansion, between Umar Gate and Uthman Gate",
+    "near": "the centre of the masjid",
+    "lat": 24.46886,
+    "lon": 39.61115
+   },
+   "30": {
+    "en": "Western expansion, on your left as you enter from Quba Gate",
+    "near": "Gate 5",
+    "lat": 24.46819,
+    "lon": 39.60967
+   },
+   "33": {
+    "en": "Northern expansion, behind Umar ibn al-Khattab Gate",
+    "near": "Gate 18",
+    "lat": 24.469518,
+    "lon": 39.610205
+   },
+   "42": {
+    "en": "Western expansion, straight ahead as you enter from Quba Gate",
+    "near": "Gate 5",
+    "lat": 24.46812,
+    "lon": 39.60992
+   },
+   "44": {
+    "en": "Eastern expansion, straight ahead as you enter from Makkah Gate",
+    "near": "Gate 37",
+    "lat": 24.46812,
+    "lon": 39.61247
+   },
+   "51": {
+    "en": "Western expansion, on your right as you enter from Quba Gate",
+    "near": "Gate 5",
+    "lat": 24.46819,
+    "lon": 39.61016
+   },
+   "58": {
+    "en": "Western expansion, straight ahead as you enter from Quba Gate",
+    "near": "Gate 5",
+    "lat": 24.46826,
+    "lon": 39.60992
+   }
+  },
+  "makkah": {
+   "11": {
+    "en": "Teaching chair at Gate 84, King Fahd expansion",
+    "near": "Gate 84",
+    "floor": "First floor",
+    "lat": 21.42104,
+    "lon": 39.82456
+   },
+   "14": {
+    "en": "King Fahd expansion, in front of the domes (chair 13)",
+    "near": "the middle of the King Fahd expansion",
+    "floor": "First floor",
+    "lat": 21.42167,
+    "lon": 39.82472
+   },
+   "15": {
+    "en": "King Fahd expansion, at Gate 90 (chair 1)",
+    "near": "Gate 90",
+    "floor": "Ground floor",
+    "lat": 21.42104,
+    "lon": 39.82522
+   },
+   "19": {
+    "en": "King Fahd expansion, at Gate 91 (chair 9)",
+    "near": "Gate 91",
+    "floor": "First floor",
+    "lat": 21.42096,
+    "lon": 39.82538
+   },
+   "43": {
+    "en": "Mataf chair, on your left as you come down from Ismail Gate",
+    "near": "the south side of the mataf",
+    "floor": "Mataf level",
+    "lat": 21.42198,
+    "lon": 39.82622
+   }
+  }
+ }
+}
